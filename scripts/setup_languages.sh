@@ -39,7 +39,6 @@ install_nvm() {
     curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
     export NVM_DIR="$HOME/.nvm"
     [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-    nvm install --lts
   fi
 }
 
@@ -70,7 +69,7 @@ install_golangci_lint() {
 
 install_zig
 install_sdkman
-install_nvm
+#install_nvm
 install_go
 install_golangci_lint
 

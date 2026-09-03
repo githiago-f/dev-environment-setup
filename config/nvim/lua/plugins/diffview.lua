@@ -2,11 +2,14 @@ vim.pack.add({
   {
     src = "https://github.com/sindrets/diffview.nvim",
   },
+  {
+    src = "https://github.com/nvim-tree/nvim-web-devicons",
+  },
 })
 
 require("diffview").setup({
   enhanced_diff_hl = true,
-  show_help_hint = false,
+  show_help_hints = false,
   signs = {
     fold_closed = "",
     fold_open = "",

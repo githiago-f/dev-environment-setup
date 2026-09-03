@@ -211,7 +211,7 @@ generate_profile() {
     printf '%s\n' '# Universal (every JDK launcher prepends JDK_JAVA_OPTIONS): a default'
     printf '%s\n' '# heap CEILING of ~1G. This is NOT a forced -Xmx: any explicit -Xmx on a'
     printf '%s\n' '# command line overrides it, so large apps remain configurable.'
-    printf '%s\n' "_lmj_append_var JDK_JAVA_OPTIONS '-Xmx=4g -XX:MaxRAMPercentage=25'"
+    printf '%s\n' "_lmj_append_var JDK_JAVA_OPTIONS '-XX:MaxRAM=4g -XX:MaxRAMPercentage=25'"
     printf '%s\n' ""
     printf '%s\n' '# sbt: global user-level mechanism (SBT_OPTS). Beats JAVA_OPTS,'
     printf '%s\n' '# JAVA_TOOL_OPTIONS and the default -mem 1024m in the sbt runner.'

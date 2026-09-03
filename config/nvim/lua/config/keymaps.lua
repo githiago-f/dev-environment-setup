@@ -86,23 +86,89 @@ map("n", "gi", vim.lsp.buf.implementation, { desc = "Implementation" })
 map("n", "<leader>rn", vim.lsp.buf.rename, { desc = "Rename" })
 map({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, { desc = "Code action" })
 
--- Git
-map("n", "<leader>gg", "<cmd>Neogit<CR>", { desc = "Neogit" })
-map("n", "<leader>gs", "<cmd>Neogit status<CR>", { desc = "Status" })
+-- Git (Neogit / Diffview / Gitsigns)
+map("n", "<leader>gg", "<cmd>Neogit<CR>", { desc = "Neogit status" })
+map("n", "<leader>gs", "<cmd>Neogit<CR>", { desc = "Status" })
 map("n", "<leader>gc", "<cmd>Neogit commit<CR>", { desc = "Commit" })
-map("n", "<leader>ga", "<cmd>Neogit stage_all<CR>", { desc = "Stage all" })
+map("n", "<leader>ga", function()
+  vim.fn.system("git add -A")
+  local sb = require("neogit.buffers.status")
+  local inst = sb.instance()
+  if inst then
+    vim.schedule(function()
+      inst:dispatch_refresh()
+    end)
+  else
+    vim.cmd("Neogit")
+  end
+end, { desc = "Stage all" })
 map("n", "<leader>gp", "<cmd>Neogit push<CR>", { desc = "Push" })
 map("n", "<leader>gl", "<cmd>Neogit pull<CR>", { desc = "Pull" })
 map("n", "<leader>gf", "<cmd>Neogit fetch<CR>", { desc = "Fetch" })
 map("n", "<leader>gw", "<cmd>Neogit worktree<CR>", { desc = "Worktrees" })
-map("n", "<leader>gb", "<cmd>Neogit blame<CR>", { desc = "Blame" })
-map("n", "<leader>gh", "<cmd>Neogit log %<CR>", { desc = "File history" })
+map("n", "<leader>gb", "<cmd>Gitsigns blame<CR>", { desc = "Blame (gitsigns)" })
+map("n", "<leader>gh", "<cmd>NeogitLogCurrent<CR>", { desc = "File history (neogit)" })
+
+-- Diffview
 map("n", "<leader>gd", "<cmd>DiffviewOpen<CR>", { desc = "Diffview" })
 map("n", "<leader>gD", "<cmd>DiffviewClose<CR>", { desc = "Diffview close" })
-map("n", "]h", function() MiniDiff.goto_hunk("next") end, { desc = "Next hunk" })
-map("n", "[h", function() MiniDiff.goto_hunk("prev") end, { desc = "Previous hunk" })
-map("n", "<leader>hp", function() MiniDiff.toggle_overlay() end, { desc = "Preview hunk" })
-map("n", "<leader>ho", function() MiniDiff.toggle_overlay() end, { desc = "Toggle overlay" })
+map("n", "<leader>gH", "<cmd>DiffviewFileHistory %<CR>", { desc = "File history (diffview)" })
+
+-- Gitsigns hunks
+local function gitsigns()
+  return require("gitsigns")
+end
+
+map("n", "]h", function()
+  if vim.wo.diff then
+    return "]c"
+  end
+  vim.schedule(function()
+    gitsigns().next_hunk()
+  end)
+  return "<Ignore>"
+end, { desc = "Next hunk" })
+
+map("n", "[h", function()
+  if vim.wo.diff then
+    return "[c"
+  end
+  vim.schedule(function()
+    gitsigns().prev_hunk()
+  end)
+  return "<Ignore>"
+end, { desc = "Previous hunk" })
+
+map({ "n", "v" }, "<leader>hs", function()
+  if vim.fn.mode() ~= "n" then
+    gitsigns().stage_hunk({ vim.fn.line("'<"), vim.fn.line("'>") })
+  else
+    gitsigns().stage_hunk()
+  end
+end, { desc = "Stage hunk" })
+
+map({ "n", "v" }, "<leader>hr", function()
+  if vim.fn.mode() ~= "n" then
+    gitsigns().reset_hunk({ vim.fn.line("'<"), vim.fn.line("'>") })
+  else
+    gitsigns().reset_hunk()
+  end
+end, { desc = "Reset hunk" })
+
+map("n", "<leader>hu", gitsigns().undo_stage_hunk, { desc = "Undo stage hunk" })
+map("n", "<leader>hS", gitsigns().stage_buffer, { desc = "Stage buffer" })
+map("n", "<leader>hR", gitsigns().reset_buffer, { desc = "Reset buffer" })
+map("n", "<leader>hp", gitsigns().preview_hunk, { desc = "Preview hunk" })
+map("n", "<leader>hb", function()
+  gitsigns().toggle_current_line_blame()
+end, { desc = "Toggle line blame" })
+map("n", "<leader>hd", gitsigns().diffthis, { desc = "Diff this" })
+map("n", "<leader>hD", function()
+  gitsigns().diffthis("HEAD")
+end, { desc = "Diff vs HEAD" })
+map("n", "<leader>hv", function()
+  gitsigns().toggle_deleted()
+end, { desc = "Toggle deleted lines" })
 
 -- Formatting
 map({ "n", "v" }, "<leader>F", function()
