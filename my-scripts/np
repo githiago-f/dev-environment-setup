@@ -35,7 +35,10 @@ pick_node_version() {
   choice=$(
     {
       echo "lts/*"
-      ls -r "$NVM_DIR/alias/lts" 2>/dev/null | grep -vxF '*' | sed 's#^#lts/#'
+      for f in "$NVM_DIR"/alias/lts/*; do
+        n="${f##*/}"
+        if [ -f "$f" ] && [ "$n" != "*" ]; then echo "lts/$n"; fi
+      done | sort -r
       ls -r "$NVM_DIR/versions/node" 2>/dev/null | sed 's/$/  (installed)/'
       echo "node  (latest current)"
       echo "$remote"

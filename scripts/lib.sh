@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared helpers — sourced by setup.sh and scripts/*.sh, not run on its own.
 #
 # Re-run model:
@@ -30,9 +31,17 @@ run_relaxed() {
   return $rc
 }
 
+# GitHub API GET; uses $GITHUB_TOKEN when set (CI runners share IPs and hit the
+# 60 requests/hour anonymous limit quickly).
+github_api() {
+  local auth=()
+  [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+  curl -fsSL "${auth[@]}" "https://api.github.com/$1"
+}
+
 # Latest release tag of a GitHub repo ("" on failure).
 github_latest_tag() {
-  curl -fsSL "https://api.github.com/repos/$1/releases/latest" 2>/dev/null |
+  github_api "repos/$1/releases/latest" 2>/dev/null |
     grep '"tag_name"' | head -1 | cut -d'"' -f4 || true
 }
 

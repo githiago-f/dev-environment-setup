@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # weekly: catch breakage from upstream (Arch/AUR packages, installers) with no push
+    - cron: "0 6 * * 1"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (bash -n + shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check
+        run: |
+          for f in setup.sh test_setup.sh test_docker.sh update_local.sh scripts/*.sh tests/*.sh my-scripts/*; do
+            bash -n "$f" || { echo "::error file=$f::syntax error"; exit 1; }
+          done
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck -x -S warning setup.sh test_setup.sh test_docker.sh scripts/*.sh tests/*.sh my-scripts/*
+
+  unit:
+    name: Unit (test_setup.sh)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash test_setup.sh
+
+  container-safe:
+    name: Arch container, safe mode (3 runs + --fresh)
+    needs: [lint, unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash test_docker.sh --safe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  container-full:
+    name: Arch container, full install (2 runs + --fresh)
+    needs: [lint, unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: setup.sh --full, re-run, then --fresh
+        run: bash test_docker.sh
+        env:
+          RUNS: "2"
+          FRESH: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

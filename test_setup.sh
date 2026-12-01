@@ -40,6 +40,7 @@ fi
 
 # --- test 2: opener functions work when sourced ---
 echo "=== Test 2: sourced .bashrc creates opener functions ==="
+# shellcheck source=/dev/null
 source "$RC_FILE"
 
 if declare -f gc &>/dev/null; then

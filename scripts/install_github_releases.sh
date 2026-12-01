@@ -36,7 +36,7 @@ install_github_release() {
   echo "--- Installing $repo ---"
 
   local release_json
-  release_json=$(curl -fsSL "https://api.github.com/repos/${repo}/releases/latest" || true)
+  release_json=$(github_api "repos/${repo}/releases/latest" || true)
   tag=$(echo "$release_json" | grep '"tag_name"' | head -1 | cut -d'"' -f4)
   [ -z "$tag" ] && { warn "could not fetch latest release of $repo"; return; }
 

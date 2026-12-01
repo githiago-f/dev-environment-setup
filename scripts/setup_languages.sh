@@ -10,6 +10,7 @@ fi
 install_zig() {
   echo "=== Installing Zig ==="
   if $YAY_AVAILABLE; then
+    # shellcheck disable=SC2046 # pkg_flags is a list of flags
     yay -S $(pkg_flags) zig
   else
     local version
@@ -78,6 +79,7 @@ install_nvm() {
 install_go() {
   echo "=== Installing Go ==="
   if $YAY_AVAILABLE; then
+    # shellcheck disable=SC2046 # pkg_flags is a list of flags
     yay -S $(pkg_flags) go
   else
     local version
@@ -94,6 +96,7 @@ install_go() {
 install_golangci_lint() {
   echo "=== Installing golangci-lint ==="
   if $YAY_AVAILABLE; then
+    # shellcheck disable=SC2046 # pkg_flags is a list of flags
     yay -S $(pkg_flags) golangci-lint-bin
   else
     curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v1.60.1

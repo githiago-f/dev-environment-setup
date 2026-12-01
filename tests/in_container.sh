@@ -18,7 +18,8 @@ useradd -m dev
 echo "dev ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/dev
 su - dev -c "cp -r /repo ~/setup"
 
-as_dev() { su - dev -c "$1"; }
+# login shell for a clean env, but keep GITHUB_TOKEN (API rate limit in CI)
+as_dev() { su - dev -w GITHUB_TOKEN -c "$1"; }
 
 # files whose content must not change between re-runs
 snapshot() {
