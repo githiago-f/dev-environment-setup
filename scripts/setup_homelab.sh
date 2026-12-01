@@ -18,15 +18,17 @@ mkdir -p "$DEST"
 write_if_changed "$DEST/compose.yaml" < "$SRC/compose.yaml"
 write_if_changed "$DEST/Caddyfile" < "$SRC/Caddyfile"
 write_if_changed "$DEST/bootstrap-adguard.sh" < "$SRC/bootstrap-adguard.sh"
-chmod 755 "$DEST/bootstrap-adguard.sh"
+write_if_changed "$DEST/wg-peer" < "$REPO_DIR/my-scripts/wg-peer"   # also run by labctl
+chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/wg-peer"
+# labctl (admin page) is built on the box from its source
+rm -rf "$DEST/labctl"
+cp -r "$SRC/labctl" "$DEST/labctl"
 
 if [ ! -f "$DEST/.env" ]; then
   lan_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true)
-  password=$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | head -c 20)
-  sed -e "s|^LAB_IP=.*|LAB_IP=${lan_ip}|" -e "s|^ADGUARD_PASSWORD=.*|ADGUARD_PASSWORD=${password}|" \
-    "$SRC/env.example" > "$DEST/.env"
+  sed -e "s|^LAB_IP=.*|LAB_IP=${lan_ip}|" "$SRC/env.example" > "$DEST/.env"
   chmod 600 "$DEST/.env"
-  echo "  Created $DEST/.env (LAB_IP=${lan_ip:-?}, AdGuard password generated)"
+  echo "  Created $DEST/.env (LAB_IP=${lan_ip:-?})"
 else
   # settings added to env.example later are appended with their defaults; values are kept
   added=0
@@ -43,6 +45,8 @@ else
     echo "  $DEST/.env kept"
   fi
 fi
+# where the stack lives: compose mounts it at the same path inside labctl
+sed -i "s|^HOMELAB_DIR=.*|HOMELAB_DIR=$DEST|" "$DEST/.env"
 set -a
 # shellcheck disable=SC1091
 . "$DEST/.env"
@@ -69,6 +73,22 @@ if has_systemd; then
     warn "could not start wg-quick@wg0 (kernel module missing?)"
 else
   warn "no systemd (container?) — wg0 not started"
+fi
+
+echo
+echo "=== SSH (the box has no screen) ==="
+# key-only login, but only once a key is authorized: never lock out a headless box
+if [ -s "$HOME/.ssh/authorized_keys" ]; then
+  printf '%s\n' "# managed by setup_homelab.sh" "PasswordAuthentication no" \
+    "KbdInteractiveAuthentication no" "PermitRootLogin no" |
+    sudo install -D -m 644 /dev/stdin /etc/ssh/sshd_config.d/10-homelab.conf
+  echo "  key-only login (passwords and root login disabled)"
+else
+  warn "no ~/.ssh/authorized_keys: password login stays on — add your desktop's key (ssh-copy-id) and re-run"
+fi
+if has_systemd; then
+  sudo systemctl enable --now sshd >/dev/null 2>&1 && sudo systemctl reload sshd 2>/dev/null || true
+  echo "  sshd enabled"
 fi
 
 echo
@@ -103,19 +123,28 @@ if [ -n "${PROTON_WIREGUARD_PRIVATE_KEY:-}" ]; then
 else
   echo "  Proton VPN off (set PROTON_WIREGUARD_PRIVATE_KEY in $DEST/.env to enable)"
 fi
-retry 3 "${DOCKER[@]}" compose "${profiles[@]}" pull --quiet
+retry 3 "${DOCKER[@]}" compose "${profiles[@]}" pull --quiet --ignore-buildable
+"${DOCKER[@]}" compose "${profiles[@]}" build --pull --quiet
 "${DOCKER[@]}" compose "${profiles[@]}" up -d --remove-orphans
 
 echo
 echo "=== AdGuard Home ==="
-ADGUARD_URL=http://127.0.0.1:3000 bash "$DEST/bootstrap-adguard.sh"
+DOCKER="${DOCKER[*]}" ADGUARD_URL="http://127.0.0.1:${ADGUARD_PORT:-3000}" bash "$DEST/bootstrap-adguard.sh"
 
+if [ -s "$DEST/admin.hash" ]; then
+  admin_note="log in with the password from Proton Pass (\"home lab admin\")"
+else
+  admin_note="no password yet: from your desktop run  lab-rotate $(hostname)"
+fi
 cat <<EOF
 
 === Home lab ready ===
-  https://${LAB_DOMAIN}            landing page
-  https://adguard.${LAB_DOMAIN}    AdGuard Home (user ${ADGUARD_USER}, password in $DEST/.env)
+  https://admin.${LAB_DOMAIN}      admin page: status, WireGuard devices, settings
+                                   ${admin_note}
+  https://adguard.${LAB_DOMAIN}    AdGuard Home (same login)
+  Only private networks (LAN + WireGuard) can open them; nothing is exposed to the internet.
   DNS for the network: point your router's DNS (or each device) to ${LAB_IP:-<LAB_IP>}
   HTTPS: trust $DEST/data/caddy/caddy/pki/authorities/local/root.crt once per device
-  Remote access: wg-peer <device>  (forward UDP ${WG_PORT:-51820} on the router; set WG_ENDPOINT)
+  Remote access: add devices on the admin page or with wg-peer <device>
+                 (forward UDP ${WG_PORT:-51820} on the router; set WG_ENDPOINT)
 EOF

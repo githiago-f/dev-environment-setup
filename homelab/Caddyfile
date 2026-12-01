@@ -1,20 +1,37 @@
-# HTTPS for every lab service from Caddy's own certificate authority (nothing is exposed to
-# the internet, so public certificates are not needed). Trust it once per device: the root
-# certificate is ~/homelab/data/caddy/caddy/pki/authorities/local/root.crt
+# The lab's front door. HTTPS from Caddy's own certificate authority (nothing is exposed to
+# the internet, so public certificates are not needed); trust it once per device:
+#   ~/homelab/data/caddy/caddy/pki/authorities/local/root.crt
+# Only private networks get in (your LAN and WireGuard clients); everything else gets 403.
+# admin.<domain> is labctl (its own login); adguard.<domain> needs the same login.
 {
 	local_certs
+	http_port {$CADDY_HTTP_PORT}
+	https_port {$CADDY_HTTPS_PORT}
+}
+
+(private_only) {
+	@outside not remote_ip private_ranges 10.13.13.0/24
+	respond @outside "lab: private networks only" 403
+}
+
+(lab_login) {
+	forward_auth 127.0.0.1:{$LABCTL_PORT} {
+		uri /auth/check
+	}
 }
 
 {$LAB_DOMAIN} {
-	respond <<HTML
-		<!doctype html><meta charset="utf-8"><title>lab</title>
-		<body style="font:16px system-ui;background:#1e1e2e;color:#cdd6f4;padding:40px">
-		<h1 style="color:#fab387">lab</h1>
-		<p><a style="color:#cba6f7" href="https://adguard.{$LAB_DOMAIN}">adguard.{$LAB_DOMAIN}</a> — DNS and ad blocking</p>
-		</body>
-		HTML 200
+	import private_only
+	redir https://admin.{$LAB_DOMAIN}{uri}
+}
+
+admin.{$LAB_DOMAIN} {
+	import private_only
+	reverse_proxy 127.0.0.1:{$LABCTL_PORT}
 }
 
 adguard.{$LAB_DOMAIN} {
-	reverse_proxy adguardhome:3000
+	import private_only
+	import lab_login
+	reverse_proxy 127.0.0.1:{$ADGUARD_PORT}
 }

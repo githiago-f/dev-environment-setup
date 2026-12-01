@@ -61,7 +61,8 @@ if $FULL && $SERVER; then
   check "no desktop apps (kitty, Proton)" bash -c '! command -v kitty && ! pacman -Q proton-vpn-gtk-app'
   check "profile remembered as server"    test "$(cat ~/.local/state/setup-repo/profile)" = server
   check "homelab files installed"         test -f ~/homelab/compose.yaml -a -f ~/homelab/Caddyfile -a -x ~/homelab/bootstrap-adguard.sh
-  check ".env private, values generated"  bash -c '[ "$(stat -c %a ~/homelab/.env)" = 600 ] && grep -q "^ADGUARD_PASSWORD=..*" ~/homelab/.env'
+  check ".env private, HOMELAB_DIR set"   bash -c '[ "$(stat -c %a ~/homelab/.env)" = 600 ] && grep -qx "HOMELAB_DIR=$HOME/homelab" ~/homelab/.env'
+  check "admin page source + tools"       test -f ~/homelab/labctl/Dockerfile -a -x ~/homelab/wg-peer -a -x ~/.local/bin/lab-passwd
   check "compose config valid"            bash -c 'cd ~/homelab && sudo docker compose config --quiet'
   check "WireGuard server config (600)"   bash -c '[ "$(sudo stat -c %a /etc/wireguard/wg0.conf)" = 600 ] && sudo grep -q "^Address = 10.13.13.1/24" /etc/wireguard/wg0.conf'
   # a device is added once; later runs must keep it and refuse a duplicate

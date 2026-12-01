@@ -76,31 +76,43 @@ Every key is listed in a searchable page: `<leader>?` in Neovim or `prefix ?` in
 
 Shell helpers in `my-scripts/`: `op` (open a project), `ts` (tmux session per project),
 `np` (new project), `gc` (clone and cd), `pm` (run a package.json script), `keys`
-(the key page), `cht` (cheat sheets), `frk` (Maven phases), `wg-peer` (home lab).
+(the key page), `cht` (cheat sheets), `frk` (Maven phases); home lab: `lab-rotate`
+(desktop), `lab-passwd` and `wg-peer` (box).
 
 ## Home lab
 
 `./setup.sh --full --profile server` installs the stack to `~/homelab`:
 
+The box needs no screen: everything is done from an admin page in the browser.
+
 | Service | What it is for |
 |---|---|
-| AdGuard Home | DNS with ad and tracker blocking for the whole network |
-| Caddy | HTTPS for lab services, from its own certificate authority |
+| Admin page | `https://admin.lab.home.arpa`: service status, restart and logs, WireGuard devices with QR codes, settings |
+| AdGuard Home | DNS with ad and tracker blocking for the whole network (`https://adguard.lab.home.arpa`) |
+| Caddy | The front door: HTTPS from its own certificate authority, private networks only |
 | WireGuard | Reach the lab from your phone or laptop away from home |
 | gluetun + Proton VPN | Optional: send chosen services' traffic out through Proton VPN |
 
+**Access.** Only your LAN and WireGuard devices can open the pages; anything else gets
+403, and nothing is exposed to the internet except the WireGuard port (which ignores
+anyone without a key). One login covers the admin page and AdGuard.
+
+**Password.** It is never typed into the box. From your desktop, `lab-rotate homelab`
+creates a 32-character password, saves it in Proton Pass ("home lab admin") and applies
+it to the box over SSH, logging every session out. `lab-rotate --install-timer homelab`
+rotates it weekly. Needs `pass-cli login` once on the desktop and an SSH key on the box.
+
 After the first run:
 
-1. Point your router's DNS (or each device) to the box.
-2. Open `https://adguard.lab.home.arpa` (trust Caddy's root certificate once per device:
+1. `ssh-copy-id` your desktop's key to the box, then re-run setup: SSH becomes key-only.
+2. From the desktop: `lab-rotate <box>` to set the admin password.
+3. Point your router's DNS (or each device) to the box.
+4. Open `https://admin.lab.home.arpa` (trust Caddy's root certificate once per device:
    `~/homelab/data/caddy/caddy/pki/authorities/local/root.crt`).
-3. Remote access: set `WG_ENDPOINT` in `~/homelab/.env` to your public address,
-   forward UDP 51820 on the router, then `wg-peer phone` and scan the QR code.
-4. Proton VPN: paste your WireGuard private key from your Proton account into
-   `~/homelab/.env` (on the free plan also set `PROTON_FREE_ONLY=on`) and re-run setup.
-
-Nothing is exposed to the internet except the WireGuard port, which ignores anyone
-without a key. Settings live in `~/homelab/.env`, created once and never overwritten.
+5. Remote access: set `WG_ENDPOINT` on the settings page, forward UDP 51820 on the
+   router, then add a device on the devices page and scan its QR code.
+6. Proton VPN: paste your WireGuard private key from your Proton account on the settings
+   page (free plan: also `PROTON_FREE_ONLY=on`) and press Apply.
 
 ## Tests
 
@@ -108,7 +120,7 @@ without a key. Settings live in `~/homelab/.env`, created once and never overwri
 |---|---|
 | `bash test_setup.sh` | `.bashrc` blocks, shell helpers, idempotency, `--gh-email` |
 | `bash test_docker.sh` | A fresh Arch container: setup run 3 times, then `--fresh`; every tool and config is checked after each run, and re-runs must change nothing. `--safe` for safe mode, `PROFILE=server` for the home lab |
-| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, HTTPS proxy |
+| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, the login in front of admin and AdGuard, WireGuard devices from the page, password rotation logging sessions out |
 
 CI runs all of them, plus ShellCheck, on every push, on pull requests and weekly.
 
@@ -122,6 +134,7 @@ go_tools.txt             go install list
 my-scripts/              shell helpers, copied to ~/.local/bin
 config/nvim/             Neovim config, mirrored to ~/.config/nvim
 homelab/                 compose stack, Caddyfile, env.example, AdGuard bootstrap
+homelab/labctl/          the admin page (Go)
 tests/                   container test, checks, home-lab stack test
 AGENTS.md                notes for coding agents working on this repo
 ```

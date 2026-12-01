@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 # Configures AdGuard Home through its HTTP API (stable across versions, unlike its YAML):
-#   - first run: finishes the setup wizard (admin user, web UI on :3000, DNS on :53)
+#   - first run: finishes the setup wizard (web UI on :3000, DNS on :53)
+#   - removes AdGuard's own users: its UI listens only on loopback and Caddy puts it
+#     behind the labctl login, so one password (rotated from the desktop) covers both
 #   - every run: privacy-focused DNS upstream (Quad9, DNS-over-HTTPS) and the
-#     *.LAB_DOMAIN -> LAB_IP rewrite, added only when missing
-# env: ADGUARD_URL (http://127.0.0.1:3000), ADGUARD_USER, ADGUARD_PASSWORD, LAB_DOMAIN, LAB_IP
+#     *.LAB_DOMAIN -> LAB_IP rewrites, added only when missing
+# env: ADGUARD_URL (http://127.0.0.1:3000), LAB_DOMAIN, LAB_IP, HOMELAB_DIR,
+#      DOCKER (docker command, e.g. "sudo docker"; default docker)
 set -euo pipefail
 
 URL="${ADGUARD_URL:-http://127.0.0.1:3000}"
-: "${ADGUARD_USER:?}" "${ADGUARD_PASSWORD:?}" "${LAB_DOMAIN:?}" "${LAB_IP:?}"
+: "${LAB_DOMAIN:?}" "${LAB_IP:?}" "${HOMELAB_DIR:?}"
+read -r -a DOCKER_CMD <<<"${DOCKER:-docker}"
+compose() { "${DOCKER_CMD[@]}" compose --project-directory "$HOMELAB_DIR" "$@"; }
 
 api() { # api METHOD PATH [JSON]
-  local args=(-fsS -u "$ADGUARD_USER:$ADGUARD_PASSWORD" -X "$1" "$URL$2")
+  local args=(-fsS -X "$1" "$URL$2")
   [ $# -ge 3 ] && args+=(-H "Content-Type: application/json" --data "$3")
   curl "${args[@]}"
 }
+status_code() { curl -s -o /dev/null -w '%{http_code}' "$URL/control/status" || true; }
 
 echo "  waiting for AdGuard Home at $URL..."
 for _ in $(seq 1 60); do
@@ -23,17 +29,30 @@ done
 
 # the install API only answers while the first-run wizard is pending
 if curl -fs -o /dev/null "$URL/control/install/get_addresses"; then
-  echo "  first run: creating admin user '$ADGUARD_USER'"
-  body=$(jq -n --arg u "$ADGUARD_USER" --arg p "$ADGUARD_PASSWORD" \
-    '{web: {ip: "0.0.0.0", port: 3000}, dns: {ip: "0.0.0.0", port: 53}, username: $u, password: $p}')
+  echo "  first run: finishing the setup wizard"
+  throwaway=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+  body=$(jq -n --arg p "$throwaway" \
+    '{web: {ip: "0.0.0.0", port: 3000}, dns: {ip: "0.0.0.0", port: 53}, username: "setup", password: $p}')
   curl -fsS -X POST -H "Content-Type: application/json" --data "$body" "$URL/control/install/configure" >/dev/null
   for _ in $(seq 1 30); do
-    api GET /control/status >/dev/null 2>&1 && break
+    [ "$(status_code)" != 000 ] && break
     sleep 2
   done
 fi
 
-api GET /control/status >/dev/null || { echo "  AdGuard API not reachable with the .env credentials" >&2; exit 1; }
+if [ "$(status_code)" != 200 ]; then
+  echo "  removing AdGuard's own login (the lab login protects it)"
+  compose exec -T adguardhome sh -c '
+    f=/opt/adguardhome/conf/AdGuardHome.yaml
+    awk "/^users:/ {print \"users: []\"; skip = 1; next} skip && /^[^ ]/ {skip = 0} !skip" "$f" > /tmp/agh.yaml &&
+      cat /tmp/agh.yaml > "$f"'
+  compose restart adguardhome >/dev/null
+  for _ in $(seq 1 30); do
+    [ "$(status_code)" = 200 ] && break
+    sleep 2
+  done
+fi
+[ "$(status_code)" = 200 ] || { echo "  AdGuard API not reachable at $URL" >&2; exit 1; }
 
 api POST /control/dns_config "$(jq -n '{
   upstream_dns: ["https://dns.quad9.net/dns-query"],

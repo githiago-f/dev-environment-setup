@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# lab-passwd — set the home-lab admin password (admin page + AdGuard), read from stdin.
+# Runs on the box; lab-rotate calls it over SSH. Every logged-in session is logged out.
+set -euo pipefail
+
+HOMELAB="${HOMELAB_DIR:-$HOME/homelab}"
+DOCKER=(docker)
+docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
+exec "${DOCKER[@]}" compose --project-directory "$HOMELAB" exec -T labctl labctl passwd

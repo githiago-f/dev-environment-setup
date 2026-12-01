@@ -102,6 +102,50 @@ else
 fi
 rm -rf "$GH_HOME"
 
+# --- test 6: lab-rotate stores the password in Proton Pass, then applies the same one ---
+echo "=== Test 6: lab-rotate (pass-cli + ssh stubs) ==="
+RT="$(mktemp -d)"
+mkdir -p "$RT/bin"
+cat > "$RT/bin/pass-cli" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "info "*) exit 0 ;;
+  "item update") [ -f "$RT/created" ] || exit 1
+                 for a in "$@"; do case "$a" in password=*) echo "${a#password=}" > "$RT/stored" ;; esac; done ;;
+  "item create") touch "$RT/created"
+                 while [ $# -gt 0 ]; do [ "$1" = --password ] && echo "$2" > "$RT/stored"; shift; done ;;
+esac
+STUB
+cat > "$RT/bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+[ "${*: -1}" = true ] && exit 0
+[ -f "$RT/ssh_fail" ] && exit 1
+cat > "$RT/applied"
+STUB
+chmod +x "$RT/bin/"*
+export RT
+rotate() { PATH="$RT/bin:$PATH" bash "$REPO_DIR/my-scripts/lab-rotate" box >"$RT/out" 2>&1; }
+if rotate && grep -q "created" "$RT/out" && [ -s "$RT/stored" ] && cmp -s "$RT/stored" "$RT/applied"; then
+  pass "first run creates the Proton Pass item and applies the same password"
+else
+  fail "first run: $(cat "$RT/out")"
+fi
+first="$(cat "$RT/stored")"
+if rotate && grep -q "updated" "$RT/out" && cmp -s "$RT/stored" "$RT/applied" && [ "$(cat "$RT/stored")" != "$first" ] &&
+   [ "$(wc -c < "$RT/stored")" -ge 32 ]; then
+  pass "second run updates the item with a new 32-char password"
+else
+  fail "second run: $(cat "$RT/out")"
+fi
+touch "$RT/ssh_fail"
+if ! rotate && grep -q "did not take it" "$RT/out"; then
+  pass "a failed apply is reported (exit 1)"
+else
+  fail "failed apply not reported: $(cat "$RT/out")"
+fi
+rm -rf "$RT"
+unset RT
+
 # --- summary ---
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

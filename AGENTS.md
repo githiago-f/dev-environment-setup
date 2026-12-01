@@ -55,7 +55,9 @@ Other scripts: `ts` (one tmux session per project/worktree, `prefix f`), `keys` 
 ## Key files
 
 - `requirements.txt` — packages for every profile; `requirements-desktop.txt` / `requirements-server.txt` — profile extras (one per line, `#` comments)
-- `homelab/` — `compose.yaml`, `Caddyfile`, `env.example`, `bootstrap-adguard.sh`; `wg-peer <name>` (my-scripts) adds a WireGuard device and prints a QR code. Clients reach only the server (AllowedIPs = 10.13.13.0/24 + LAN_IP/32), so no IP forwarding/NAT is configured
+- `homelab/` — `compose.yaml`, `Caddyfile`, `env.example`, `bootstrap-adguard.sh`; `wg-peer [--remove] <name>` (my-scripts, also copied to `~/homelab` for labctl) manages WireGuard devices. Clients reach only the server (AllowedIPs = 10.13.13.0/24 + LAN_IP/32), so no IP forwarding/NAT is configured
+- `homelab/labctl/` — Go admin page (stdlib + x/crypto/bcrypt; `go test ./...`, also run by its Dockerfile). Listens on 127.0.0.1 with host networking; Caddy (host network too) is the only way in: `private_ranges` + 10.13.13.0/24 only, `forward_auth` to `/auth/check` puts AdGuard behind the same login (AdGuard's own users are removed by the bootstrap; its UI is loopback-only). Password = bcrypt in `~/homelab/admin.hash`, set by `labctl passwd` (stdin) via `lab-passwd` on the box, driven by `lab-rotate` on the desktop (Proton Pass first, then SSH). Rewriting the hash logs every session out. POSTs need a lab `Origin` (CSRF); secrets in `.env` are never rendered
+- SSH on the server: key-only (`/etc/ssh/sshd_config.d/10-homelab.conf`) only when `~/.ssh/authorized_keys` exists, so a headless box is never locked out
 - `github_requirements.txt` — `owner/repo` entries for GitHub release downloads
 - `go_tools.txt` — Go module paths installed with `go install <module>@latest` (lazyapi, gopls, swag, task)
 - `config/nvim/` — Neovim configuration (managed separately)

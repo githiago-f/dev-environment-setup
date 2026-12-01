@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# lab-rotate [ssh-host]   new admin password for the home lab, kept in Proton Pass
+#   1. checks that pass-cli (Proton Pass CLI) is logged in on this desktop
+#   2. generates a 32-character random password
+#   3. saves it in Proton Pass first (login item "home lab admin"; created the first time)
+#   4. applies it on the box over SSH (lab-passwd); every session there is logged out
+# The box never holds your Proton login. ssh-host: an ~/.ssh/config alias or user@host
+# (default: $LAB_HOST, else "homelab").
+#
+# lab-rotate --install-timer [ssh-host]   rotate weekly with a systemd user timer
+#
+# env: LAB_HOST, LAB_DOMAIN (lab.home.arpa), LAB_PASS_VAULT (Personal),
+#      LAB_PASS_TITLE (home lab admin)
+set -euo pipefail
+
+DOMAIN="${LAB_DOMAIN:-lab.home.arpa}"
+VAULT="${LAB_PASS_VAULT:-Personal}"
+TITLE="${LAB_PASS_TITLE:-home lab admin}"
+
+install_timer() {
+  local host="$1" dir="$HOME/.config/systemd/user"
+  if ! systemctl --user show-environment >/dev/null 2>&1; then
+    echo "lab-rotate: no systemd user session here — schedule 'lab-rotate $host' another way (ztask schedule, cron)" >&2
+    exit 1
+  fi
+  mkdir -p "$dir"
+  cat > "$dir/lab-rotate.service" <<EOF
+[Unit]
+Description=Rotate the home-lab admin password (Proton Pass + SSH)
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v lab-rotate || echo "$0") $host
+EOF
+  cat > "$dir/lab-rotate.timer" <<'EOF'
+[Unit]
+Description=Weekly home-lab admin password rotation
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable --now lab-rotate.timer
+  echo "Weekly rotation enabled for $host (systemctl --user list-timers lab-rotate.timer)"
+}
+
+if [ "${1:-}" = "--install-timer" ]; then
+  install_timer "${2:-${LAB_HOST:-homelab}}"
+  exit 0
+fi
+HOST="${1:-${LAB_HOST:-homelab}}"
+
+if ! command -v pass-cli >/dev/null 2>&1; then
+  echo "lab-rotate: pass-cli not found (desktop profile installs proton-pass-cli-bin)" >&2
+  exit 1
+fi
+if ! pass-cli info >/dev/null 2>&1; then
+  echo "lab-rotate: Proton Pass is not logged in — run: pass-cli login" >&2
+  exit 1
+fi
+if ! ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" true 2>/dev/null; then
+  echo "lab-rotate: cannot SSH to '$HOST' without a password — check ~/.ssh/config / ssh-copy-id" >&2
+  exit 1
+fi
+
+pw=$(head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | head -c 32)
+
+# 1) Proton Pass first: the box never gets a password that is not stored
+# (pass-cli takes it as an argument; on this single-user desktop that is acceptable)
+if pass-cli item update --vault-name "$VAULT" --item-title "$TITLE" --field "password=$pw" >/dev/null 2>&1; then
+  echo "Proton Pass: updated '$TITLE' in vault '$VAULT'"
+else
+  pass-cli item create login --vault-name "$VAULT" --title "$TITLE" --username admin \
+    --password "$pw" --url "https://admin.$DOMAIN" --url "https://adguard.$DOMAIN" >/dev/null
+  echo "Proton Pass: created '$TITLE' in vault '$VAULT'"
+fi
+
+# 2) apply on the box
+if ssh -o BatchMode=yes "$HOST" .local/bin/lab-passwd <<<"$pw"; then  # remote commands start in $HOME
+  echo "Applied on $HOST — log in at https://admin.$DOMAIN with the new password"
+else
+  echo "lab-rotate: Proton Pass has the new password but $HOST did not take it." >&2
+  echo "            The box still uses the previous one (see the item's history in Proton Pass);" >&2
+  echo "            fix SSH/the box and run lab-rotate again." >&2
+  exit 1
+fi
