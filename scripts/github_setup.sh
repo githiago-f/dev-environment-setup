@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-EMAIL="${GIT_EMAIL:-$(git config --global user.email 2>/dev/null || echo "tfarias@protonmail.com")}"
+# the key comment and the signing identity use this email; without one, nothing is set up
+EMAIL="${GIT_EMAIL:-$(git config --global user.email 2>/dev/null || true)}"
 SSH_KEY="$HOME/.ssh/id_ed25519"
+
+if [ -z "$EMAIL" ]; then
+  echo "No git email configured — skipping SSH key and commit signing setup."
+  echo "Set one and re-run:  git config --global user.email you@example.com   (or GIT_EMAIL=...)"
+  exit 0
+fi
 
 github_auth_ok() {
   (ssh -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1 || true) | grep -q "successfully authenticated"
