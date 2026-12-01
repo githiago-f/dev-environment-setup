@@ -16,10 +16,16 @@ map("n", "<leader>sv", "<C-w>v", { desc = "Vertical split" })
 map("n", "<leader>sh", "<C-w>s", { desc = "Horizontal split" })
 map("n", "<leader>se", "<C-w>=", { desc = "Equalize splits" })
 map("n", "<leader>sx", "<cmd>close<CR>", { desc = "Close window" })
-map("n", "<C-h>", "<C-w>h", { desc = "Window left" })
-map("n", "<C-j>", "<C-w>j", { desc = "Window down" })
-map("n", "<C-k>", "<C-w>k", { desc = "Window up" })
-map("n", "<C-l>", "<C-w>l", { desc = "Window right" })
+-- nvim splits and tmux panes alike (smart-splits); Ctrl-Alt-hjkl resizes
+local function ss() return require("smart-splits") end
+map({ "n", "t" }, "<C-h>", function() ss().move_cursor_left() end, { desc = "Window/pane left" })
+map({ "n", "t" }, "<C-j>", function() ss().move_cursor_down() end, { desc = "Window/pane down" })
+map({ "n", "t" }, "<C-k>", function() ss().move_cursor_up() end, { desc = "Window/pane up" })
+map({ "n", "t" }, "<C-l>", function() ss().move_cursor_right() end, { desc = "Window/pane right" })
+map("n", "<C-M-h>", function() ss().resize_left() end, { desc = "Resize left" })
+map("n", "<C-M-j>", function() ss().resize_down() end, { desc = "Resize down" })
+map("n", "<C-M-k>", function() ss().resize_up() end, { desc = "Resize up" })
+map("n", "<C-M-l>", function() ss().resize_right() end, { desc = "Resize right" })
 
 -- Explorer
 local function toggle_files()
@@ -220,6 +226,30 @@ map("n", "<leader>Du", function() require("dapui").toggle() end, { desc = "Toggl
 map({ "n", "x" }, "<leader>De", function() require("dapui").eval() end, { desc = "Evaluate expression" })
 map("n", "<leader>DX", function() dap().clear_breakpoints() end, { desc = "Clear breakpoints" })
 map("n", "<leader>Df", function() require("fzf-lua").dap_breakpoints() end, { desc = "List breakpoints" })
+
+-- Tasks (overseer) — background build / run / watch, counts in the statusline -----
+map("n", "<leader>or", "<cmd>OverseerRun<CR>", { desc = "Run task (detected templates)" })
+map("n", "<leader>os", "<cmd>OverseerShell<CR>", { desc = "Run shell command as task" })
+map("n", "<leader>ot", "<cmd>OverseerToggle<CR>", { desc = "Task list" })
+map("n", "<leader>oa", "<cmd>OverseerTaskAction<CR>", { desc = "Task action (restart, stop, watch...)" })
+map("n", "<leader>ol", function()
+  local overseer = require("overseer")
+  local last
+  for _, task in ipairs(overseer.list_tasks()) do
+    if not last or task.id > last.id then last = task end
+  end
+  if last then
+    overseer.run_action(last, "restart")
+  else
+    vim.notify("No task has run yet")
+  end
+end, { desc = "Restart last task" })
+
+-- Cheat sheet: every nvim + tmux key in the browser (my-scripts/keys)
+map("n", "<leader>?", function()
+  vim.fn.jobstart({ "keys" }, { detach = true })
+  vim.notify("Opening the key cheat sheet in the browser…")
+end, { desc = "Keybindings cheat sheet (browser)" })
 
 -- Scripts (my-scripts from the setup repo) -----------------------------------
 local function float_term(cmd)

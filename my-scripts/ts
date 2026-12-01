@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# ts — one tmux session per project / worktree.
+#   ts              pick (open sessions first, then everything from `op --list`)
+#   ts <dir>        open / switch to the session for <dir>
+#   ts --name <dir> print the session name used for <dir>
+# Inside tmux it switches the client; outside it attaches. In tmux: prefix + f opens it
+# in a popup, prefix + L jumps back to the previous session.
+set -euo pipefail
+
+# ~/projects/app/worktree/feat-x -> app/worktree/feat-x ; ~/.config/nvim -> config/nvim
+session_name() {
+  local dir="${1%/}" name
+  case "$dir" in
+    "$HOME/projects/"*) name="${dir#"$HOME/projects/"}" ;;
+    "$HOME/"*)          name="${dir#"$HOME/"}" ;;
+    *)                  name="$dir" ;;
+  esac
+  name="${name#.}"
+  # tmux does not allow "." or ":" in session names
+  name="${name//./_}"
+  echo "${name//:/_}"
+}
+
+if [ "${1:-}" = "--name" ]; then
+  session_name "$2"
+  exit 0
+fi
+
+if [ $# -ge 1 ]; then
+  dir="$(cd "$1" && pwd)"
+else
+  open=""
+  if tmux has-session 2>/dev/null; then
+    open=$(tmux list-sessions -F '#{session_path}' 2>/dev/null || true)
+  fi
+  dir=$(
+    { [ -n "$open" ] && echo "$open"; op --list; } | awk 'NF && !seen[$0]++' |
+      fzf --prompt "session> " --header "open sessions first" \
+        --preview 'git -C {} log --oneline --decorate -8 2>/dev/null || ls -la {}' \
+        --preview-window=right,50%
+  ) || exit 0
+fi
+[ -z "${dir:-}" ] && exit 0
+
+name=$(session_name "$dir")
+if ! tmux has-session -t "=$name" 2>/dev/null; then
+  tmux new-session -d -s "$name" -c "$dir"
+fi
+
+if [ -n "${TMUX:-}" ]; then
+  tmux switch-client -t "=$name"
+else
+  tmux attach-session -t "=$name"
+fi

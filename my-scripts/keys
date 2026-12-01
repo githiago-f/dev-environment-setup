@@ -1,0 +1,414 @@
+#!/usr/bin/env bash
+# keys — keybinding cheat sheet for nvim + tmux, opened in the browser.
+#   keys            collect the live keymaps, write the page, open it
+#   keys --no-open  only write it (prints the path)
+# Opened by <leader>? in nvim and prefix + ? in tmux. Everything is read from the real
+# config: nvim maps with a description (grouped like the mini.clue popups) and tmux keys
+# with a note (bind -N). Output: ${XDG_CACHE_HOME:-~/.cache}/keys/index.html
+set -euo pipefail
+
+OUT_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/keys"
+mkdir -p "$OUT_DIR"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# ---------------------------------------------------------------- collector (nvim lua)
+cat > "$WORK/collect.lua" <<'LUA'
+local out_file = vim.env.KEYS_DATA
+local function kt(s) return vim.fn.keytrans(vim.keycode(s)) end
+
+-- tokens for display: "<Space>fg" -> { "Space", "f", "g" }
+local function tokens(lhs)
+  local t, i = {}, 1
+  while i <= #lhs do
+    if lhs:sub(i, i) == "<" then
+      local j = lhs:find(">", i, true)
+      if j and j > i + 1 then
+        table.insert(t, lhs:sub(i + 1, j - 1)); i = j + 1
+      else
+        table.insert(t, "<"); i = i + 1
+      end
+    else
+      table.insert(t, lhs:sub(i, i)); i = i + 1
+    end
+  end
+  return t
+end
+
+-- leader groups from mini.clue ("+Find / grep" ...), in the order they are declared
+local groups, order = {}, {}
+local function walk(list)
+  if type(list) ~= "table" then return end
+  if list.keys and list.desc then
+    if list.desc:sub(1, 1) == "+" then
+      local k = kt(list.keys)
+      if not groups[k] then groups[k] = list.desc:sub(2); table.insert(order, k) end
+    end
+    return
+  end
+  for _, c in ipairs(list) do walk(c) end
+end
+pcall(function() walk(MiniClue.config.clues) end)
+table.sort(order, function(a, b) return #a > #b end) -- longest prefix wins
+
+local leader = kt(vim.g.mapleader or "\\")
+local modes = { n = "normal", x = "visual", i = "insert", t = "terminal", o = "operator" }
+local mode_order = { "n", "x", "o", "i", "t" }
+
+local function section_for(lhs)
+  for _, prefix in ipairs(order) do
+    if lhs:sub(1, #prefix) == prefix and #lhs > #prefix then return groups[prefix], 1 end
+  end
+  if lhs:sub(1, #leader) == leader then return "Leader", 2 end
+  local first = tokens(lhs)[1] or ""
+  if first == "g" then return "g · go to, LSP, text", 3 end
+  if first == "[" or first == "]" then return "[ ] · previous / next", 4 end
+  if first == "z" then return "z · folds & view", 5 end
+  if first == "s" then return "s · surround", 6 end
+  if first == "\\" then return "\\ · toggles", 7 end
+  if first:match("^[CMASD]%-") or first:match("^S?%-?F%d") or first:match("^F%d") then
+    return "Ctrl / Alt / F-keys", 8
+  end
+  return "Other", 9
+end
+
+local seen, sections, section_list = {}, {}, {}
+for _, m in ipairs(mode_order) do
+  for _, map in ipairs(vim.api.nvim_get_keymap(m)) do
+    local desc = map.desc
+    local lhs = vim.fn.keytrans(map.lhsraw or map.lhs)
+    if desc and desc ~= "" and not lhs:find("<Plug>", 1, true) and not lhs:find("<SNR>", 1, true)
+      and not desc:find("^Query keys") then
+      local key = lhs .. "\0" .. desc
+      if seen[key] then
+        table.insert(seen[key].modes, modes[m])
+      else
+        local name, rank = section_for(lhs)
+        if not sections[name] then
+          sections[name] = { name = name, rank = rank, keys = {} }
+          table.insert(section_list, sections[name])
+        end
+        local entry = { keys = tokens(lhs), desc = desc, modes = { modes[m] } }
+        seen[key] = entry
+        table.insert(sections[name].keys, entry)
+      end
+    end
+  end
+end
+
+-- leader groups keep the clue declaration order; the rest by rank
+local clue_pos = {}
+pcall(function()
+  local i = 0
+  local function w(list)
+    if type(list) ~= "table" then return end
+    if list.keys and list.desc then
+      if list.desc:sub(1, 1) == "+" then i = i + 1; clue_pos[list.desc:sub(2)] = clue_pos[list.desc:sub(2)] or i end
+      return
+    end
+    for _, c in ipairs(list) do w(c) end
+  end
+  w(MiniClue.config.clues)
+end)
+table.sort(section_list, function(a, b)
+  if a.rank ~= b.rank then return a.rank < b.rank end
+  local pa, pb = clue_pos[a.name] or 999, clue_pos[b.name] or 999
+  if pa ~= pb then return pa < pb end
+  return a.name < b.name
+end)
+for _, s in ipairs(section_list) do
+  table.sort(s.keys, function(a, b) return table.concat(a.keys) < table.concat(b.keys) end)
+  s.rank = nil
+end
+
+-- tmux: read the real config on a private socket (never the running server); plugin
+-- run-shell lines are skipped so nothing (like continuum's auto-restore) runs
+local tmux_sections = {}
+local prefix = "C-b"
+local conf = vim.fn.expand("~/.config/tmux/tmux.conf")
+if vim.fn.executable("tmux") == 1 and vim.fn.filereadable(conf) == 1 then
+  local stripped = vim.fn.tempname()
+  local lines = vim.tbl_filter(function(l) return not l:match("^%s*run%-shell") end, vim.fn.readfile(conf))
+  vim.fn.writefile(lines, stripped)
+  local sock = "keys-collect-" .. vim.fn.getpid()
+  local function tmux(...)
+    local r = vim.system({ "tmux", "-L", sock, "-f", stripped, "start-server", ";", ... }, { text = true }):wait()
+    return r.code == 0 and r.stdout or ""
+  end
+  prefix = vim.trim(tmux("show", "-gv", "prefix"))
+  local buckets, bucket_order = {}, {}
+  local function add(bucket, keylist, desc)
+    if not buckets[bucket] then buckets[bucket] = {}; table.insert(bucket_order, bucket) end
+    table.insert(buckets[bucket], { keys = keylist, desc = desc, modes = {} })
+  end
+  local function classify(desc)
+    local d = desc:lower()
+    if d:find("session") or d:find("client") or d:find("detach") then return "Sessions" end
+    if d:find("nvim split") then return "Move & resize (shared with nvim)" end
+    if d:find("pane") or d:find("split") or d:find("layout") or d:find("zoom") or d:find("resize") then return "Panes" end
+    if d:find("window") then return "Windows" end
+    if d:find("buffer") or d:find("copy") or d:find("paste") then return "Copy & paste" end
+    if d:find("popup") or d:find("lazygit") or d:find("shell") or d:find("cheat") then return "Popups & tools" end
+    return "Other"
+  end
+  for _, tbl in ipairs({ "root", "prefix" }) do
+    for line in tmux("list-keys", "-N", "-T", tbl, "-P", ""):gmatch("[^\n]+") do
+      local key, desc = line:match("^%s*(%S+)%s+(.+)$")
+      if key then
+        local keylist = tbl == "prefix" and { prefix, key } or { key }
+        local bucket = classify(desc)
+        if tbl == "root" and bucket ~= "Move & resize (shared with nvim)" then bucket = "No prefix" end
+        add(bucket, keylist, desc)
+      end
+    end
+  end
+  if vim.fn.isdirectory(vim.fn.expand("~/.config/tmux/plugins/tmux-resurrect")) == 1 then
+    add("Sessions", { prefix, "C-s" }, "Save all sessions now (resurrect; continuum also saves every 10 min)")
+    add("Sessions", { prefix, "C-r" }, "Restore saved sessions (resurrect)")
+  end
+  local rank = { ["Move & resize (shared with nvim)"] = 1, Sessions = 2, ["Popups & tools"] = 3, Panes = 4, Windows = 5, ["Copy & paste"] = 6, ["No prefix"] = 7, Other = 8 }
+  table.sort(bucket_order, function(a, b) return (rank[a] or 9) < (rank[b] or 9) end)
+  for _, b in ipairs(bucket_order) do table.insert(tmux_sections, { name = b, keys = buckets[b] }) end
+  os.remove(stripped)
+end
+
+local data = {
+  generated = os.date("%Y-%m-%d %H:%M"),
+  leader = leader,
+  prefix = prefix,
+  tools = {
+    { id = "nvim", name = "Neovim", hint = "leader = " .. leader, sections = section_list },
+    { id = "tmux", name = "tmux", hint = "prefix = " .. prefix, sections = tmux_sections },
+  },
+}
+vim.fn.writefile({ "window.KEYS = " .. vim.json.encode(data) .. ";" }, out_file)
+LUA
+
+KEYS_DATA="$OUT_DIR/data.js" NVIM_NO_SESSION=1 \
+  nvim --headless -c "luafile $WORK/collect.lua" -c "qa!" >/dev/null 2>&1 </dev/null || true
+if [ ! -s "$OUT_DIR/data.js" ]; then
+  echo "keys: could not collect keymaps from nvim" >&2
+  exit 1
+fi
+
+# ---------------------------------------------------------------- page
+cat > "$OUT_DIR/index.html" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keys · nvim + tmux</title>
+<style>
+  /* Catppuccin Mocha — same palette as the lazyapi TUI (accent mauve, brand peach) */
+  :root {
+    --base:#1e1e2e; --mantle:#181825; --crust:#11111b;
+    --surface0:#313244; --surface1:#45475a; --surface2:#585b70;
+    --overlay0:#6c7086; --overlay1:#7f849c; --overlay2:#9399b2;
+    --text:#cdd6f4; --subtext0:#a6adc8; --subtext1:#bac2de;
+    --mauve:#cba6f7; --peach:#fab387; --green:#a6e3a1; --lavender:#b4befe;
+    --blue:#89b4fa; --sky:#89dceb; --red:#f38ba8; --yellow:#f9e2af;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--crust); color: var(--text); }
+  body {
+    font: 14px/1.5 "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    min-height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    position: sticky; top: 0; z-index: 2; background: var(--mantle);
+    border-bottom: 1px solid var(--surface0); padding: 14px 24px 12px;
+  }
+  .bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .brand { color: var(--peach); font-weight: 700; font-size: 16px; letter-spacing: .5px; }
+  .brand span { color: var(--overlay1); font-weight: 400; }
+  .badge { background: var(--surface0); color: var(--subtext1); padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+  .badge b { color: var(--mauve); font-weight: 600; }
+  .spacer { flex: 1; }
+  .gen { color: var(--overlay0); font-size: 12px; }
+  .controls { display: flex; gap: 12px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
+  .search {
+    flex: 1; min-width: 260px; display: flex; align-items: center; gap: 8px;
+    background: var(--surface0); border: 1px solid var(--surface2); border-radius: var(--radius); padding: 7px 12px;
+  }
+  .search:focus-within { border-color: var(--mauve); box-shadow: 0 0 0 3px rgba(203,166,247,.15); }
+  .search .icon { color: var(--mauve); }
+  .search input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; }
+  .search input::placeholder { color: var(--overlay0); }
+  .tabs { display: flex; gap: 4px; background: var(--surface0); padding: 3px; border-radius: var(--radius); }
+  .tab {
+    background: transparent; border: 0; color: var(--subtext0); font: inherit; padding: 5px 12px;
+    border-radius: 7px; cursor: pointer;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.on { background: var(--mauve); color: var(--crust); font-weight: 700; }
+  .tab .n { opacity: .65; margin-left: 4px; font-size: 12px; }
+  main { flex: 1; padding: 20px 24px 80px; }
+  .tool { margin-bottom: 28px; }
+  .tool > h2 {
+    margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--subtext1);
+    display: flex; gap: 10px; align-items: baseline; text-transform: uppercase; letter-spacing: 1.5px;
+  }
+  .tool > h2 .hint { color: var(--overlay0); text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .grid { columns: 380px; column-gap: 16px; }
+  .card {
+    break-inside: avoid; margin: 0 0 16px; background: var(--base);
+    border: 1px solid var(--surface1); border-radius: var(--radius); padding: 10px 6px 8px;
+    transition: border-color .15s;
+  }
+  .card:hover { border-color: var(--mauve); }
+  .card h3 {
+    margin: 0 8px 6px; font-size: 13px; color: var(--lavender); font-weight: 700;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card h3::before, .card h3::after { content: ""; height: 1px; background: var(--surface1); flex: 0 0 10px; }
+  .card h3::after { flex: 1; }
+  .card h3 .count { color: var(--overlay0); font-weight: 400; }
+  .row {
+    display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 12px; align-items: baseline;
+    padding: 4px 8px 4px 18px; border-radius: 6px; position: relative;
+  }
+  .row:hover { background: var(--surface0); }
+  .row:hover::before { content: "▸"; color: var(--mauve); position: absolute; left: 5px; }
+  .keys { display: flex; gap: 3px; flex-wrap: wrap; }
+  kbd {
+    font: inherit; font-size: 12.5px; color: var(--green); background: var(--mantle);
+    border: 1px solid var(--surface1); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; white-space: nowrap;
+  }
+  kbd.lead { color: var(--peach); }
+  .desc { color: var(--text); }
+  .modes { margin-left: 6px; }
+  .mode { font-size: 10.5px; color: var(--overlay1); border: 1px solid var(--surface1); border-radius: 4px; padding: 0 4px; margin-left: 3px; }
+  mark { background: transparent; color: var(--peach); font-weight: 700; }
+  .empty { color: var(--overlay1); padding: 40px 0; text-align: center; }
+  footer {
+    position: fixed; bottom: 0; left: 0; right: 0; background: var(--mantle); border-top: 1px solid var(--surface0);
+    padding: 7px 24px; color: var(--overlay1); font-size: 12px; display: flex; gap: 18px; flex-wrap: wrap;
+  }
+  footer b { color: var(--green); font-weight: 600; margin-right: 5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">⌨ keys <span>· nvim + tmux</span></div>
+    <div class="badge" id="b-nvim"></div>
+    <div class="badge" id="b-tmux"></div>
+    <div class="spacer"></div>
+    <div class="gen" id="gen"></div>
+  </div>
+  <div class="controls">
+    <label class="search"><span class="icon">❯</span>
+      <input id="q" placeholder="search keys or actions…  (try: grep, debug, session, resize)" autocomplete="off" autofocus>
+    </label>
+    <div class="tabs" id="tabs"></div>
+  </div>
+</header>
+<main id="main"></main>
+<footer>
+  <span><b>/</b>search</span><span><b>esc</b>clear</span><span><b>1</b>all</span><span><b>2</b>nvim</span><span><b>3</b>tmux</span>
+  <span id="leaderhint"></span>
+</footer>
+<script src="data.js"></script>
+<script>
+(() => {
+  const K = window.KEYS;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const count = (t) => t.sections.reduce((n, s) => n + s.keys.length, 0);
+  let filter = "all";
+
+  K.tools.forEach((t) => { $("b-" + t.id).innerHTML = `${t.name} <b>${count(t)}</b>`; });
+  $("gen").textContent = "generated " + K.generated;
+  $("leaderhint").innerHTML = `<b>${esc(K.leader)}</b>nvim leader &nbsp; <b>${esc(K.prefix)}</b>tmux prefix`;
+
+  const tabs = [["all", "all"], ["nvim", "nvim"], ["tmux", "tmux"]];
+  const renderTabs = (counts) => {
+    $("tabs").innerHTML = tabs.map(([id, label]) =>
+      `<button class="tab ${filter === id ? "on" : ""}" data-id="${id}">${label}<span class="n">${counts[id]}</span></button>`).join("");
+  };
+  $("tabs").addEventListener("click", (e) => {
+    const b = e.target.closest(".tab"); if (b) { filter = b.dataset.id; render(); }
+  });
+
+  const hl = (text, words) => {
+    let out = esc(text);
+    words.forEach((w) => {
+      if (!w) return;
+      out = out.replace(new RegExp("(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig"), "<mark>$1</mark>");
+    });
+    return out;
+  };
+  const prettyKey = (k, tool) => {
+    const lead = (tool === "nvim" && "<" + k + ">" === K.leader) || (tool === "tmux" && k === K.prefix);
+    const label = k === "Space" ? "␣ space" : k;
+    return `<kbd class="${lead ? "lead" : ""}">${esc(label)}</kbd>`;
+  };
+
+  function render() {
+    const words = $("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (s, k) => {
+      const hay = (s.name + " " + k.keys.join(" ") + " " + k.desc + " " + (k.modes || []).join(" ")).toLowerCase();
+      return words.every((w) => hay.includes(w));
+    };
+    const counts = { all: 0 };
+    let html = "";
+    K.tools.forEach((t) => {
+      const secs = t.sections.map((s) => ({ ...s, keys: s.keys.filter((k) => matches(s, k)) })).filter((s) => s.keys.length);
+      const n = secs.reduce((a, s) => a + s.keys.length, 0);
+      counts[t.id] = n; counts.all += n;
+      if (filter !== "all" && filter !== t.id) return;
+      if (!secs.length) return;
+      html += `<section class="tool"><h2>${esc(t.name)}<span class="hint">${esc(t.hint)} · ${n} keys</span></h2><div class="grid">`;
+      secs.forEach((s) => {
+        html += `<div class="card"><h3>${hl(s.name, words)} <span class="count">(${s.keys.length})</span></h3>`;
+        s.keys.forEach((k) => {
+          const modes = (k.modes || []).filter((m) => m !== "normal")
+            .map((m) => `<span class="mode">${m}</span>`).join("");
+          html += `<div class="row"><div class="keys">${k.keys.map((x) => prettyKey(x, t.id)).join("")}</div>` +
+                  `<div class="desc">${hl(k.desc, words)}<span class="modes">${modes}</span></div></div>`;
+        });
+        html += `</div>`;
+      });
+      html += `</div></section>`;
+    });
+    $("main").innerHTML = html || `<div class="empty">no keys match “${esc($("q").value)}”</div>`;
+    renderTabs(counts);
+  }
+
+  $("q").addEventListener("input", render);
+  document.addEventListener("keydown", (e) => {
+    const typing = document.activeElement === $("q");
+    if (e.key === "/" && !typing) { e.preventDefault(); $("q").focus(); }
+    else if (e.key === "Escape") { $("q").value = ""; $("q").blur(); render(); }
+    else if (!typing && ["1", "2", "3"].includes(e.key)) { filter = tabs[+e.key - 1][0]; render(); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>
+HTML
+
+if [ "${1:-}" = "--no-open" ]; then
+  echo "$OUT_DIR/index.html"
+  exit 0
+fi
+
+# ---------------------------------------------------------------- open
+page="$OUT_DIR/index.html"
+if [ -n "${BROWSER:-}" ]; then
+  "$BROWSER" "$page" >/dev/null 2>&1 &
+elif grep -qi microsoft /proc/version 2>/dev/null; then
+  # WSL: hand the file to the Windows default browser
+  if command -v wslview >/dev/null 2>&1; then
+    wslview "$page" >/dev/null 2>&1 &
+  else
+    explorer.exe "$(wslpath -w "$page")" >/dev/null 2>&1 || true
+  fi
+elif command -v xdg-open >/dev/null 2>&1; then
+  xdg-open "$page" >/dev/null 2>&1 &
+else
+  echo "$page"
+fi

@@ -121,6 +121,10 @@
       "rev": "2ae6958df7ced50baac5035cec0c15799eedfbf7",
       "src": "https://github.com/nvim-tree/nvim-web-devicons"
     },
+    "overseer.nvim": {
+      "rev": "a93d9f6d6defdac4bcd6d2c8ba988650e42e0a0e",
+      "src": "https://github.com/stevearc/overseer.nvim"
+    },
     "plantuml-syntax": {
       "rev": "9d4900aa16674bf5bb8296a72b975317d573b547",
       "src": "https://github.com/aklt/plantuml-syntax"
@@ -132,6 +136,10 @@
     "plenary.nvim": {
       "rev": "74b06c6c75e4eeb3108ec01852001636d85a932b",
       "src": "https://github.com/nvim-lua/plenary.nvim"
+    },
+    "smart-splits.nvim": {
+      "rev": "65dc5bf60b3154c36689778db7678e8c8f954098",
+      "src": "https://github.com/mrjones2014/smart-splits.nvim"
     }
   }
 }

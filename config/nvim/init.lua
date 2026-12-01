@@ -21,6 +21,9 @@ require("plugins/diffview")
 require("plugins/plantuml")
 require("plugins/neotest")
 require("plugins/dap")
+require("plugins/splits")
+require("plugins/sessions")
+require("plugins/overseer")
 
 require("config.keymaps")
 

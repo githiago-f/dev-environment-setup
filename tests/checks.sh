@@ -39,6 +39,19 @@ if $FULL; then
   check "go/bin on PATH once in .bashrc"  at_most_once 'go/bin'
   check "tmux.conf present"               test -f ~/.config/tmux/tmux.conf
   check "kitty option set once"           test "$(grep -c confirm_os_window_close ~/.config/kitty/kitty.conf)" = 1
+  check "ts / keys on PATH"               command -v ts keys
+  check "tmux.conf loads without errors"  tmux -L checks -f ~/.config/tmux/tmux.conf start-server \; show -gv prefix
+  check "tmux-resurrect + continuum"      test -f ~/.config/tmux/plugins/tmux-resurrect/resurrect.tmux -a -f ~/.config/tmux/plugins/tmux-continuum/continuum.tmux
+  # end to end: the whole nvim config loads on this machine and every key gets collected
+  keys_ok() {
+    keys --no-open >/dev/null 2>&1 || return 1
+    local counts
+    counts=$(sed 's/^window.KEYS = //; s/;$//' ~/.cache/keys/data.js | jq -r '[.tools[] | [.sections[].keys[]] | length] | join(" ")')
+    echo "    (keys: nvim/tmux = $counts)" >&2
+    set -- $counts
+    [ "${1:-0}" -gt 150 ] && [ "${2:-0}" -gt 50 ]
+  }
+  check "keys cheat sheet (nvim config loads, nvim+tmux keys collected)" keys_ok
 fi
 
 echo "  -> $fails failure(s)"

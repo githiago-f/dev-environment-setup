@@ -11,7 +11,48 @@ require("mini.basics").setup({
 require("mini.extra").setup()
 require("mini.notify").setup()
 vim.notify = MiniNotify.make_notify()
-require("mini.statusline").setup()
+-- statusline: the default sections plus background tasks (overseer) and debug state (dap)
+local function tasks_section()
+	local ok, overseer = pcall(require, "overseer")
+	if not ok then return "" end
+	local counts = { RUNNING = 0, FAILURE = 0, SUCCESS = 0 }
+	for _, task in ipairs(overseer.list_tasks()) do
+		if counts[task.status] then counts[task.status] = counts[task.status] + 1 end
+	end
+	local parts = {}
+	if counts.RUNNING > 0 then table.insert(parts, "▶ " .. counts.RUNNING) end
+	if counts.FAILURE > 0 then table.insert(parts, "✗ " .. counts.FAILURE) end
+	if counts.SUCCESS > 0 then table.insert(parts, "✓ " .. counts.SUCCESS) end
+	return table.concat(parts, " ")
+end
+local function dap_section()
+	local ok, dap = pcall(require, "dap")
+	if not ok or not dap.session() then return "" end
+	return " " .. dap.status()
+end
+require("mini.statusline").setup({
+	content = {
+		active = function()
+			local sl = MiniStatusline
+			local mode, mode_hl = sl.section_mode({ trunc_width = 120 })
+			return sl.combine_groups({
+				{ hl = mode_hl, strings = { mode } },
+				{ hl = "MiniStatuslineDevinfo", strings = {
+					sl.section_git({ trunc_width = 40 }),
+					sl.section_diff({ trunc_width = 75 }),
+					sl.section_diagnostics({ trunc_width = 75 }),
+					sl.section_lsp({ trunc_width = 75 }),
+				} },
+				"%<",
+				{ hl = "MiniStatuslineFilename", strings = { sl.section_filename({ trunc_width = 140 }) } },
+				"%=",
+				{ hl = "MiniStatuslineDevinfo", strings = { dap_section(), tasks_section() } },
+				{ hl = "MiniStatuslineFileinfo", strings = { sl.section_fileinfo({ trunc_width = 120 }) } },
+				{ hl = mode_hl, strings = { sl.section_searchcount({ trunc_width = 75 }), sl.section_location({ trunc_width = 75 }) } },
+			})
+		end,
+	},
+})
 require("mini.tabline").setup({ show_icons = true, tabpage_section = "left" })
 
 -- editing
@@ -123,6 +164,8 @@ miniclue.setup({
 		{ mode = "n", keys = "<Leader>T", desc = "+Tests" },
 		{ mode = { "n", "x" }, keys = "<Leader>D", desc = "+Debug" },
 		{ mode = "n", keys = "<Leader>x", desc = "+Scripts" },
+		{ mode = "n", keys = "<Leader>o", desc = "+Tasks" },
+		{ mode = "n", keys = "<Leader>S", desc = "+Sessions" },
 		{ mode = { "n", "x" }, keys = "<Leader>c", desc = "+Code" },
 	},
 

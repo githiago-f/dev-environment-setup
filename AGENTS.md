@@ -28,7 +28,7 @@ Personal Arch Linux dev environment bootstrapper. Installs tools via pacman/yay 
 4. `setup_languages.sh` — Zig, SDKMAN (Java), NVM + Node LTS, Go, golangci-lint
 5. `install_tools.sh` — Go tools from `go_tools.txt` (`go install`), ztask (`ztask-bin` built from its release PKGBUILD), Claude Code (native installer)
 6. `github_setup.sh` — SSH key gen, GitHub auth test, Git commit signing (SSH)
-7. `setup_tmux.sh` — tmux config, kitty `confirm_os_window_close 0`, tmux auto-start in `.bashrc`
+7. `setup_tmux.sh` — tmux config (shared nvim/tmux navigation, session popups, resurrect/continuum cloned into `~/.config/tmux/plugins`, `bind -N` notes on every custom key), kitty `confirm_os_window_close 0`, tmux auto-start in `.bashrc`
 8. `sync_config.sh` — mirrors `config/nvim/` → `~/.config/nvim/` (files not in the repo are moved to `~/.local/state/setup-repo/nvim-removed-<ts>/`)
 
 ## Constraints
@@ -37,7 +37,15 @@ Personal Arch Linux dev environment bootstrapper. Installs tools via pacman/yay 
 
 ## Opener scripts
 
-Any file in `my-scripts/` with `# opener: cd` within the first 3 lines gets special treatment by `setup.sh` — it becomes a bash function in `.bashrc` that `cd`s to the script's output directory. Current openers: `gc` (git clone + cd), `np` (new project scaffold), `op` (fzf project/config picker).
+Any file in `my-scripts/` with `# opener: cd` within the first 3 lines gets special treatment by `setup.sh` — it becomes a bash function in `.bashrc` that `cd`s to the script's output directory. Current openers: `gc` (git clone + cd), `np` (new project scaffold), `op` (fzf project/config picker; `op --list` prints the candidates).
+
+Other scripts: `ts` (one tmux session per project/worktree, `prefix f`), `keys` (nvim + tmux cheat sheet page from the live keymaps, `<leader>?` / `prefix ?`), `pm`, `cht`, `frk`.
+
+## Dev workflow (nvim + tmux)
+
+- Tests: neotest, results as gutter signs (`<leader>T…`); debugging: nvim-dap + dap-ui, adapters from Mason (`<leader>D…`, F5/F10/F11)
+- Multi-tasking: `Ctrl-hjkl` moves across nvim splits and tmux panes (smart-splits), `Ctrl-Alt-hjkl` resizes; overseer tasks (`<leader>o…`) with counts in the statusline; per-directory nvim sessions (`<leader>S…`) restored when tmux-resurrect restarts nvim
+- New tmux keys need `bind -N "note"` and new nvim keys a `desc`, or they will not show in the `keys` page
 
 ## Key files
 
