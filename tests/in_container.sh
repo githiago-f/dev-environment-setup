@@ -23,8 +23,8 @@ echo "### bootstrap container"
 pacman -Syu --noconfirm --needed sudo git base-devel openssh which >/dev/null
 useradd -m dev
 echo "dev ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/dev
-# github_setup.sh only sets up keys/signing for a configured email
-su - dev -c "git config --global user.email ci@example.invalid"
+# github_setup.sh only sets up keys/signing with an email: pass it the way a user would
+MODE="$MODE --gh-email ci@example.invalid"
 su - dev -c "cp -r /repo ~/setup"
 
 # login shell for a clean env, but keep GITHUB_TOKEN (API rate limit in CI)

@@ -86,6 +86,22 @@ else
   fail "PATH missing my-scripts directory"
 fi
 
+# --- test 5: --gh-email sets the git email; an invalid one is refused ---
+echo "=== Test 5: --gh-email ==="
+GH_HOME="$(mktemp -d)"
+if HOME="$GH_HOME" bash "$REPO_DIR/setup.sh" --gh-email ci@example.invalid >/dev/null 2>&1 </dev/null &&
+   [ "$(HOME="$GH_HOME" git config --global user.email)" = ci@example.invalid ]; then
+  pass "--gh-email sets git user.email"
+else
+  fail "--gh-email did not set git user.email"
+fi
+if HOME="$GH_HOME" bash "$REPO_DIR/setup.sh" --gh-email not-an-email >/dev/null 2>&1 </dev/null; then
+  fail "--gh-email accepted an invalid address"
+else
+  pass "--gh-email rejects an invalid address"
+fi
+rm -rf "$GH_HOME"
+
 # --- summary ---
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

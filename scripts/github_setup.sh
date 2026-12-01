@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # GitHub SSH access + signed commits ("Verified" on GitHub), with one Ed25519 key:
+#   0. needs a git email (setup.sh --gh-email, GIT_EMAIL or git config); sets it as
+#      user.email and installs gh when missing
 #   1. creates ~/.ssh/id_ed25519 if missing (comment = your git email)
 #   2. uploads it to GitHub as an authentication key AND a signing key with `gh`
 #      (asks gh for the needed scopes once, interactively); without gh, prints the
@@ -18,8 +20,18 @@ SCOPES="admin:public_key,admin:ssh_signing_key,user:email"
 
 if [ -z "$EMAIL" ]; then
   echo "No git email configured — skipping SSH key and commit signing setup."
-  echo "Set one and re-run:  git config --global user.email you@example.com   (or GIT_EMAIL=...)"
+  echo "Set one and re-run:  ./setup.sh --gh-email you@example.com"
   exit 0
+fi
+if [ "$(git config --global user.email 2>/dev/null || true)" != "$EMAIL" ]; then
+  git config --global user.email "$EMAIL"
+  echo "  git user.email set to $EMAIL"
+fi
+
+# gh does the GitHub side; safe mode (no --full) installs no packages, so get it here
+if ! command -v gh >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
+  echo "  installing github-cli (gh)..."
+  sudo pacman -S --needed --noconfirm github-cli >/dev/null || echo "  could not install gh — continuing without it"
 fi
 
 interactive() { [ -t 0 ]; }

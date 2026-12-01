@@ -9,6 +9,7 @@ Personal Arch Linux bootstrapper with two profiles: `desktop` (default; workstat
   - `--full`: runs all scripts under `scripts/`
   - `--fresh` (with `--full`): reinstall everything even if current; never deletes user data (node versions, JDKs, keys)
   - `--profile desktop|server`: remembered in `~/.local/state/setup-repo/profile`, so later runs keep it
+  - `--gh-email you@example.com`: sets `git config --global user.email`; `github_setup.sh` (installs `gh` if missing, uploads the SSH key to GitHub as authentication + signing key, enables commit/tag signing) does nothing without an email
 - `bash test_setup.sh` — tests block registration, opener functions, idempotency, PATH injection
 - `bash tests/homelab_stack.sh` — runs the real compose stack on spare ports, configures AdGuard twice, checks DNS rewrites and the Caddy HTTPS proxy (needs docker)
 - `bash test_docker.sh [--safe]` (`PROFILE=server` for the home-lab profile) — fresh archlinux container: runs `setup.sh` 3× then once with `--fresh` (`RUNS`, `FRESH`, `KEEP` env), runs `tests/checks.sh` after each run and fails if `.bashrc`/configs changed between runs

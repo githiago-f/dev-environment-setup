@@ -8,16 +8,24 @@ set -euo pipefail
 #   --profile desktop|server   desktop (default): workstation / WSL with kitty, fonts, Proton
 #                              apps, languages; server: headless home-lab box (homelab/).
 #                              Remembered, so later runs keep the same profile.
+#   --gh-email you@example.com sets your git email (git config --global user.email); the
+#                              GitHub SSH key + commit signing are only set up with one
 INSTALL=false
 export SETUP_FRESH=0
 PROFILE_ARG=""
 
-usage() { echo "Usage: $0 [--full] [--fresh] [--profile desktop|server]"; }
+usage() { echo "Usage: $0 [--full] [--fresh] [--profile desktop|server] [--gh-email you@example.com]"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --full) INSTALL=true ;;
     --fresh) SETUP_FRESH=1 ;;
+    --gh-email|--gh-email=*)
+      if [[ "$1" == *=* ]]; then GIT_EMAIL="${1#*=}"; else shift; GIT_EMAIL="${1:-}"; fi
+      if [[ ! "$GIT_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
+        echo "--gh-email: '$GIT_EMAIL' does not look like an email address"; exit 1
+      fi
+      export GIT_EMAIL ;;
     --profile)
       shift
       case "${1:-}" in desktop|server) PROFILE_ARG="$1" ;; *) usage; exit 1 ;; esac ;;
