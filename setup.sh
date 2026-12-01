@@ -24,6 +24,7 @@ REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib.sh
 source "$REPO_DIR/scripts/lib.sh"
 is_fresh && echo "=== Fresh mode: reinstalling everything ==="
+FAILED=()
 BIN_DIR="${HOME}/.local/bin"
 mkdir -p "$BIN_DIR"
 
@@ -37,11 +38,12 @@ export PATH="$BIN_DIR:$PATH"
 if $INSTALL; then
   echo "=== Running setup scripts ==="
   # explicit order: prerequisites (unzip, yay) must run before anything that needs them
+  # a failing script (often a download) is reported at the end instead of stopping the rest
   for name in install_prerequisites install_requirements install_github_releases \
               setup_languages install_tools github_setup setup_tmux sync_config; do
     script="$REPO_DIR/scripts/$name.sh"
     echo "--- Running $name.sh ---"
-    bash "$script"
+    bash "$script" || FAILED+=("$name.sh")
     echo
   done
 else
@@ -49,7 +51,7 @@ else
   for script in "$REPO_DIR"/scripts/github_setup.sh "$REPO_DIR"/scripts/sync_config.sh; do
     if [ -f "$script" ]; then
       echo "--- Running $(basename "$script") ---"
-      bash "$script"
+      bash "$script" || FAILED+=("$(basename "$script")")
       echo
     fi
   done
@@ -83,4 +85,9 @@ BLOCK="${BLOCK//__MY_SCRIPTS_DIR__/$MY_SCRIPTS_DIR}"
 upsert_block "setup repo" "$BLOCK" "$RC_FILE"
 
 echo
+if [ ${#FAILED[@]} -gt 0 ]; then
+  echo "=== Setup finished with failures: ${FAILED[*]} ==="
+  echo "    Everything else was applied; re-run setup.sh to retry the failed steps."
+  exit 1
+fi
 echo "=== Setup complete ==="

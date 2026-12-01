@@ -28,9 +28,24 @@ sdkman_init() {
   source "$HOME/.sdkman/bin/sdkman-init.sh"
 }
 
+# SDKMAN counts as installed only when its init script exists and a shell rc loads it;
+# the installer writes the rc snippet last, so anything less is a half-finished install
+sdkman_complete() {
+  [ -s "$HOME/.sdkman/bin/sdkman-init.sh" ] &&
+    grep -qsF "sdkman-init.sh" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"
+}
+
+sdkman_install_once() {
+  rm -rf "$HOME/.sdkman"   # the installer refuses to run over a partial install
+  curl -fsSL "https://get.sdkman.io" | bash && sdkman_complete
+}
+
 install_sdkman() {
   echo "=== Installing SDKMAN ==="
-  if [ -d "$HOME/.sdkman" ]; then
+  if [ -d "$HOME/.sdkman" ] && ! sdkman_complete; then
+    warn "incomplete SDKMAN install found (an earlier install was interrupted) — reinstalling"
+  fi
+  if sdkman_complete; then
     run_relaxed sdkman_init
     if is_fresh; then
       run_relaxed sdk selfupdate force </dev/null || warn "sdk selfupdate force failed"
@@ -39,7 +54,7 @@ install_sdkman() {
     fi
     run_relaxed sdk update </dev/null || warn "sdk update failed"
   else
-    curl -s "https://get.sdkman.io" | bash
+    retry 3 sdkman_install_once || { rm -rf "$HOME/.sdkman"; return 1; }
     run_relaxed sdkman_init
   fi
 }
@@ -103,12 +118,16 @@ install_golangci_lint() {
   fi
 }
 
-install_zig
-install_sdkman
-install_nvm
-install_go
-install_golangci_lint
+# one failing installer (often a download) must not stop the others
+failed=()
+for step in install_zig install_sdkman install_nvm install_go install_golangci_lint; do
+  "$step" || failed+=("$step")
+done
 
 echo
+if [ ${#failed[@]} -gt 0 ]; then
+  warn "failed: ${failed[*]} — re-run setup.sh to retry"
+  exit 1
+fi
 echo "=== Setup complete ==="
 echo "You may need to restart your shell or source the new files."

@@ -31,6 +31,21 @@ run_relaxed() {
   return $rc
 }
 
+# retry <attempts> <command...> — re-runs a flaky network step with a growing pause
+retry() {
+  local attempts="$1" n=1
+  shift
+  until "$@"; do
+    if [ "$n" -ge "$attempts" ]; then
+      warn "failed after $attempts attempts: $*"
+      return 1
+    fi
+    warn "attempt $n/$attempts failed: $* — retrying in $((n * 10))s"
+    sleep $((n * 10))
+    n=$((n + 1))
+  done
+}
+
 # GitHub API GET; uses $GITHUB_TOKEN when set (CI runners share IPs and hit the
 # 60 requests/hour anonymous limit quickly).
 github_api() {
