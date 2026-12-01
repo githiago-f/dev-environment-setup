@@ -29,7 +29,7 @@ Personal Arch Linux dev environment bootstrapper. Installs tools via pacman/yay 
 5. `install_tools.sh` — Go tools from `go_tools.txt` (`go install`), ztask (`ztask-bin` built from its release PKGBUILD), Claude Code (native installer)
 6. `github_setup.sh` — SSH key gen, GitHub auth test, Git commit signing (SSH)
 7. `setup_tmux.sh` — tmux config, kitty `confirm_os_window_close 0`, tmux auto-start in `.bashrc`
-8. `sync_config.sh` — copies `config/nvim/` → `~/.config/nvim/`
+8. `sync_config.sh` — mirrors `config/nvim/` → `~/.config/nvim/` (files not in the repo are moved to `~/.local/state/setup-repo/nvim-removed-<ts>/`)
 
 ## Constraints
 

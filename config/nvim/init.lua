@@ -10,6 +10,7 @@ require("config.diagnostics")
 
 require("plugins/image-nvim")
 require("plugins/mini")
+require("plugins/fzf")
 require("plugins/mason")
 require("plugins/treesitter")
 require("plugins/blink")
@@ -18,6 +19,7 @@ require("plugins/gitsigns")
 require("plugins/neogit")
 require("plugins/diffview")
 require("plugins/plantuml")
+require("plugins/neotest")
 
 require("config.keymaps")
 

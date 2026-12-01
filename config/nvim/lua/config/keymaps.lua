@@ -34,55 +34,50 @@ map("n", "<leader>E", function()
   MiniFiles.open(vim.api.nvim_buf_get_name(0))
 end, { desc = "Explorer at current file" })
 
--- Search
-local MiniPick = require("mini.pick")
+-- Find / grep (fzf-lua) ------------------------------------------------------
+local fzf = require("fzf-lua")
 
-local function grep_live_with_query(text)
-  if text and text ~= "" then
-    local gr = vim.api.nvim_create_augroup("MiniGrepQuery", { clear = true })
-    vim.api.nvim_create_autocmd("User", {
-      group = gr,
-      pattern = "MiniPickStart",
-      once = true,
-      callback = function()
-        vim.schedule(function()
-          if MiniPick.is_picker_active() then
-            MiniPick.set_picker_query(vim.split(text, ""))
-          end
-        end)
-      end,
-    })
-  end
-  MiniPick.builtin.grep_live()
-end
-
-local function visual_selection_text()
-  local start = vim.fn.getpos("'<")
-  local finish = vim.fn.getpos("'>")
-  local lines = vim.fn.getline(start[2], finish[2])
-  lines[1] = string.sub(lines[1], start[3], -1)
-  lines[#lines] = string.sub(lines[#lines], 1, finish[3])
-  return table.concat(lines, "\n")
-end
-
-map("n", "<leader>ff", "<cmd>Pick files<CR>", { desc = "Find files" })
-map("n", "<leader>fg", function() grep_live_with_query() end, { desc = "Live grep" })
-map("n", "<leader>fw", function() grep_live_with_query(vim.fn.expand("<cword>")) end, { desc = "Grep word under cursor" })
-map("n", "<leader>f/", function()
-  MiniPick.builtin.grep_live(
-    { globs = { vim.fn.expand("%:t") } },
-    { source = { cwd = vim.fn.fnamemodify(vim.fn.expand("%:p"), ":h") } }
-  )
-end, { desc = "Grep in current buffer" })
-map("v", "<leader>fv", function() grep_live_with_query(visual_selection_text()) end, { desc = "Grep visual selection" })
-map("n", "<leader>fb", "<cmd>Pick buffers<CR>", { desc = "Find buffers" })
-map("n", "<leader>fh", "<cmd>Pick help<CR>", { desc = "Help" })
+map("n", "<leader>ff", fzf.files, { desc = "Files" })
+map("n", "<leader>fg", fzf.live_grep, { desc = "Live grep (all files)" })
+map("n", "<leader>fG", function()
+  fzf.live_grep({ rg_opts = "--column --line-number --no-heading --color=always --smart-case --hidden --no-ignore -e" })
+end, { desc = "Live grep (incl. ignored files)" })
+map("n", "<leader>fw", fzf.grep_cword, { desc = "Grep word under cursor" })
+map("n", "<leader>fW", fzf.grep_cWORD, { desc = "Grep WORD under cursor" })
+map("x", "<leader>fg", fzf.grep_visual, { desc = "Grep selection" })
+map("x", "<leader>fw", fzf.grep_visual, { desc = "Grep selection" })
+map("x", "<leader>*", fzf.grep_visual, { desc = "Grep selection" })
+map("n", "<leader>*", fzf.grep_cword, { desc = "Grep word under cursor" })
+map("n", "<leader>f/", fzf.blines, { desc = "Lines in buffer" })
+map("n", "<leader>f?", fzf.lines, { desc = "Lines in open buffers" })
+map("n", "<leader>f.", function()
+  fzf.files({ cwd = vim.fn.expand("%:p:h") })
+end, { desc = "Files next to current file" })
+map("n", "<leader>fb", fzf.buffers, { desc = "Buffers" })
+map("n", "<leader>fo", fzf.oldfiles, { desc = "Recent files" })
+map("n", "<leader>fr", fzf.resume, { desc = "Resume last picker" })
+map("n", "<leader>fh", fzf.helptags, { desc = "Help" })
+map("n", "<leader>fk", fzf.keymaps, { desc = "Keymaps" })
+map("n", "<leader>fc", fzf.commands, { desc = "Commands" })
+map("n", "<leader>f:", fzf.command_history, { desc = "Command history" })
+map("n", "<leader>fq", fzf.quickfix, { desc = "Quickfix" })
+map("n", "<leader>fd", fzf.diagnostics_workspace, { desc = "Diagnostics (workspace)" })
+map("n", "<leader>fs", fzf.lsp_document_symbols, { desc = "Symbols (buffer)" })
+map("n", "<leader>fS", fzf.lsp_live_workspace_symbols, { desc = "Symbols (workspace)" })
+map("n", "<leader>fm", fzf.marks, { desc = "Marks" })
+map("n", '<leader>f"', fzf.registers, { desc = "Registers" })
+map("n", "<leader>fC", fzf.git_commits, { desc = "Git commits" })
+map("n", "<leader>fB", fzf.git_branches, { desc = "Git branches" })
 
 -- LSP
-map("n", "gd", vim.lsp.buf.definition, { desc = "Go to definition" })
-map("n", "gr", vim.lsp.buf.references, { desc = "References" })
+map("n", "gd", fzf.lsp_definitions, { desc = "Go to definition" })
+map("n", "gr", fzf.lsp_references, { desc = "References" })
 map("n", "K", vim.lsp.buf.hover, { desc = "Hover" })
-map("n", "gi", vim.lsp.buf.implementation, { desc = "Implementation" })
+map("n", "gi", fzf.lsp_implementations, { desc = "Implementation" })
+map("n", "gy", fzf.lsp_typedefs, { desc = "Type definition" })
+map("n", "<leader>li", fzf.lsp_incoming_calls, { desc = "Incoming calls" })
+map("n", "<leader>lo", fzf.lsp_outgoing_calls, { desc = "Outgoing calls" })
+map("n", "<leader>lf", fzf.lsp_finder, { desc = "All LSP locations" })
 map("n", "<leader>rn", vim.lsp.buf.rename, { desc = "Rename" })
 map({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, { desc = "Code action" })
 
@@ -183,3 +178,51 @@ map("n", "<leader>df", vim.diagnostic.open_float, { desc = "Float diagnostic" })
 -- Terminal
 map("n", "<leader>tt", "<cmd>term<CR>", { desc = "Terminal" })
 map("t", "<Esc>", "<C-\\><C-n>", { desc = "Exit terminal mode" })
+
+-- Tests (neotest) — results appear as signs in the gutter ---------------------
+local function nt() return require("neotest") end
+map("n", "<leader>Tn", function() nt().run.run() end, { desc = "Run nearest test" })
+map("n", "<leader>Tf", function() nt().run.run(vim.fn.expand("%")) end, { desc = "Run file" })
+map("n", "<leader>Ta", function() nt().run.run(vim.uv.cwd()) end, { desc = "Run all (project)" })
+map("n", "<leader>Tl", function() nt().run.run_last() end, { desc = "Run last" })
+map("n", "<leader>Tx", function() nt().run.stop() end, { desc = "Stop" })
+map("n", "<leader>Tw", function() nt().watch.toggle(vim.fn.expand("%")) end, { desc = "Watch file" })
+map("n", "<leader>Ts", function() nt().summary.toggle() end, { desc = "Summary tree" })
+map("n", "<leader>To", function() nt().output.open({ enter = true, auto_close = true }) end, { desc = "Output of nearest" })
+map("n", "<leader>TO", function() nt().output_panel.toggle() end, { desc = "Output panel" })
+map("n", "]t", function() nt().jump.next({ status = "failed" }) end, { desc = "Next failed test" })
+map("n", "[t", function() nt().jump.prev({ status = "failed" }) end, { desc = "Previous failed test" })
+
+-- Scripts (my-scripts from the setup repo) -----------------------------------
+local function float_term(cmd)
+  local buf = vim.api.nvim_create_buf(false, true)
+  local w = math.floor(vim.o.columns * 0.85)
+  local h = math.floor(vim.o.lines * 0.8)
+  vim.api.nvim_open_win(buf, true, {
+    relative = "editor", width = w, height = h,
+    row = math.floor((vim.o.lines - h) / 2), col = math.floor((vim.o.columns - w) / 2),
+    border = "rounded", title = " " .. cmd .. " ", title_pos = "center",
+  })
+  vim.fn.jobstart(cmd, { term = true, cwd = vim.uv.cwd() })
+  vim.cmd.startinsert()
+end
+
+-- op: same project / worktree / ~/.config list as the shell `op`, then :tcd into it
+map("n", "<leader>xo", function()
+  fzf.fzf_exec("op --list", {
+    prompt = "project> ",
+    preview = "git -C {} log --oneline --decorate -12 2>/dev/null || ls -la {}",
+    actions = {
+      ["default"] = function(sel)
+        if not sel or not sel[1] then return end
+        vim.cmd.tcd(vim.fn.fnameescape(sel[1]))
+        vim.notify("cwd: " .. sel[1])
+        fzf.files()
+      end,
+    },
+  })
+end, { desc = "Open project / worktree (op)" })
+map("n", "<leader>xp", function() float_term("pm") end, { desc = "Run package.json script (pm)" })
+map("n", "<leader>xc", function() float_term("cht") end, { desc = "Cheat sheet (cht)" })
+map("n", "<leader>xm", function() float_term("frk") end, { desc = "Maven phase (frk)" })
+map("n", "<leader>xg", function() float_term("lazygit") end, { desc = "lazygit" })

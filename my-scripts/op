@@ -3,6 +3,7 @@
 # Pick a project, a git worktree of a project, or a ~/.config entry and cd into it.
 #   op            # fuzzy pick
 #   op foo        # pre-filter with "foo" (jumps straight in if only one match)
+#   op --list     # print the candidates and exit (used by the nvim <leader>xo picker)
 set -euo pipefail
 
 PROJECTS="$HOME/projects"
@@ -13,7 +14,7 @@ list_projects() {
   for p in "$PROJECTS"/*/; do
     p="${p%/}"
     [ -d "$p" ] || continue
-    [[ "$p" =~ $EXCLUDE ]] && continue
+    if [[ "$p" =~ $EXCLUDE ]]; then continue; fi
     echo "$p"
 
     # worktrees registered in git (any layout); missing/prunable ones fail the -d test
@@ -21,13 +22,13 @@ list_projects() {
       git -C "$p" worktree list --porcelain 2>/dev/null |
         sed -n 's/^worktree //p' |
         while IFS= read -r wt; do
-          [ "$wt" != "$p" ] && [ -d "$wt" ] && echo "$wt"
+          if [ "$wt" != "$p" ] && [ -d "$wt" ]; then echo "$wt"; fi
         done
     fi
 
     # the projects/{project}/worktree[s]/{name} convention, even if git doesn't know it
     for wt in "$p"/worktree/*/ "$p"/worktrees/*/; do
-      [ -d "$wt" ] && echo "${wt%/}"
+      if [ -d "$wt" ]; then echo "${wt%/}"; fi
     done
   done
 }
@@ -35,6 +36,11 @@ list_projects() {
 list_configs() {
   find "$HOME/.config" -mindepth 1 -maxdepth 1 2>/dev/null | sort
 }
+
+if [ "${1:-}" = "--list" ]; then
+  { list_projects; list_configs; } | awk 'NF && !seen[$0]++'
+  exit 0
+fi
 
 preview='git -C {} log --oneline --decorate -8 2>/dev/null || ls -la {}'
 
