@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/lib.sh"
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REQ_FILE="$REPO_DIR/github_requirements.txt"
@@ -19,11 +20,13 @@ detect_asset() {
     aarch64) arch="arm64" ;;
   esac
 
-  # try matching os + arch first, then os only, then any
-  for pattern in "${os}_${arch}" "${os}-${arch}" "${os}" "${arch}"; do
-    echo "$assets" | tr ',' '\n' | grep -i "$pattern" | head -1 && return 0
+  # drop checksums/signatures/packages, then match os + arch first, then os only
+  local candidates
+  candidates=$(echo "$assets" | tr ',' '\n' | grep -viE '(checksum|\.sha[0-9]*|\.sig|\.asc|\.pem|\.sbom|\.deb|\.rpm|\.apk)' || true)
+  for pattern in "${os}[_-]${arch}" "${os}[_-]x86_64" "${os}"; do
+    echo "$candidates" | grep -iE "$pattern" | head -1 && return 0
   done
-  echo "$assets" | tr ',' '\n' | head -1
+  echo "$candidates" | head -1
 }
 
 install_github_release() {
@@ -33,9 +36,16 @@ install_github_release() {
   echo "--- Installing $repo ---"
 
   local release_json
-  release_json=$(curl -s "https://api.github.com/repos/${repo}/releases/latest")
-  tag=$(echo "$release_json" | grep '"tag_name"' | cut -d'"' -f4)
-  [ -z "$tag" ] && { echo "  Warning: could not fetch latest release"; return; }
+  release_json=$(curl -fsSL "https://api.github.com/repos/${repo}/releases/latest" || true)
+  tag=$(echo "$release_json" | grep '"tag_name"' | head -1 | cut -d'"' -f4)
+  [ -z "$tag" ] && { warn "could not fetch latest release of $repo"; return; }
+
+  name="${repo##*/}"
+  local stamp="$STATE_DIR/release-${repo//\//_}"
+  if ! is_fresh && [ -x "$BIN_DIR/$name" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$tag" ]; then
+    echo "  $name $tag already installed"
+    return
+  fi
 
   local pairs selected
   pairs=$(echo "$release_json" | awk -F'"' '
@@ -50,32 +60,30 @@ install_github_release() {
   url=$(echo "$pairs" | grep -F "$selected" | cut -d'|' -f2 | head -1)
   [ -z "$url" ] && url=$(echo "$pairs" | cut -d'|' -f2 | head -1)
 
-  name="${repo##*/}"
-
   echo "  Downloading $name $tag..."
-  curl -fsSL "$url" -L -o "/tmp/${name}.download"
+  local work
+  work="$(mktemp -d)"
+  curl -fsSL "$url" -o "$work/download" || { warn "download failed: $url"; rm -rf "$work"; return; }
 
-  # try to extract or just make executable
-  mkdir -p "/tmp/${name}_extract"
+  # extract, then prefer an executable named like the repo, else the first executable
+  mkdir -p "$work/x"
   case "$url" in
-    *.tar.gz|*.tgz)
-      tar -xzf "/tmp/${name}.download" -C "/tmp/${name}_extract"
-      find "/tmp/${name}_extract" -type f -executable -exec cp {} "$BIN_DIR/${name}" \;
-      ;;
-    *.zip)
-      unzip -o "/tmp/${name}.download" -d "/tmp/${name}_extract"
-      find "/tmp/${name}_extract" -type f -exec cp {} "$BIN_DIR/${name}" 2>/dev/null \; || true
-      ;;
-    *)
-      cp "/tmp/${name}.download" "$BIN_DIR/${name}"
-      chmod +x "$BIN_DIR/${name}"
-      ;;
+    *.tar.gz|*.tgz) tar -xzf "$work/download" -C "$work/x" ;;
+    *.tar.xz)       tar -xJf "$work/download" -C "$work/x" ;;
+    *.zip)          unzip -qo "$work/download" -d "$work/x" ;;
+    *)              cp "$work/download" "$work/x/$name"; chmod +x "$work/x/$name" ;;
   esac
-
-  rm -f "/tmp/${name}.download"
-  rm -rf "/tmp/${name}_extract"
-
-  echo "  Installed to $BIN_DIR/${name}"
+  local bin
+  bin=$(find "$work/x" -type f -name "$name" | head -1)
+  [ -z "$bin" ] && bin=$(find "$work/x" -type f -executable | head -1)
+  if [ -z "$bin" ]; then
+    warn "no executable found in $url"
+  else
+    install -m755 "$bin" "$BIN_DIR/$name"
+    echo "$tag" > "$stamp"
+    echo "  Installed $name $tag to $BIN_DIR/$name"
+  fi
+  rm -rf "$work"
 }
 
 while IFS= read -r line; do

@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/lib.sh"
 
 echo "=== Configuring tmux ==="
 TMUX_DIR="$HOME/.config/tmux"
 TMUX_CONF="$TMUX_DIR/tmux.conf"
 mkdir -p "$TMUX_DIR"
 
-if [ -f "$TMUX_CONF" ]; then
-  echo "$TMUX_CONF already exists, backing up to ${TMUX_CONF}.bak"
-  cp "$TMUX_CONF" "${TMUX_CONF}.bak"
-fi
-
-cat > "$TMUX_CONF" << 'TMUX_EOF'
+# rewritten only when it differs; the previous version is kept as tmux.conf.bak.<timestamp>
+write_if_changed "$TMUX_CONF" << 'TMUX_EOF'
 # Base settings
 set -g default-terminal "tmux-256color"
 set -ga terminal-overrides ",*256col*:Tc"
@@ -43,7 +40,6 @@ set -g status-style bg=colour235,fg=white
 set -g status-left '#[fg=white,bg=colour235] #S '
 set -g status-right '#[fg=brightgrey,bg=colour235] %Y-%m-%d %H:%M '
 TMUX_EOF
-echo "Wrote $TMUX_CONF"
 
 echo
 echo "=== Configuring kitty ==="
@@ -61,28 +57,18 @@ echo
 echo "=== Registering tmux auto-start in bashrc ==="
 RC_FILE="$HOME/.bashrc"
 
-TMUX_MARKER_START="# >>> tmux >>>"
-TMUX_MARKER_END="# <<< tmux <<<"
-
 TMUX_BLOCK=$(cat << 'BLOCK_EOF'
-# >>> tmux >>>
 if command -v tmux >/dev/null 2>&1 && [ -z "$TMUX" ]; then
     tmux attach-session -t main || tmux new-session -s main
 fi
-# <<< tmux <<<
 BLOCK_EOF
 )
 
-if grep -qF "$TMUX_MARKER_START" "$RC_FILE" 2>/dev/null; then
-  echo "Tmux auto-start already registered in $RC_FILE"
-else
-  if grep -qF "tmux attach-session -t main" "$RC_FILE" 2>/dev/null; then
-    echo "Note: existing tmux block found without markers. Appending managed block."
-    echo "      You can remove the old block manually."
-  fi
-  printf '\n%s\n' "$TMUX_BLOCK" >> "$RC_FILE"
-  echo "Added tmux auto-start to $RC_FILE"
+if ! grep -qxF "# >>> tmux >>>" "$RC_FILE" 2>/dev/null && grep -qF "tmux attach-session -t main" "$RC_FILE" 2>/dev/null; then
+  echo "Note: existing tmux block found without markers. Adding the managed block;"
+  echo "      remove the old one by hand."
 fi
+upsert_block "tmux" "$TMUX_BLOCK" "$RC_FILE"
 
 echo
 echo "=== Tmux setup complete ==="

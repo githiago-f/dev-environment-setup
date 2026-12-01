@@ -29,7 +29,7 @@ fi
 dir="$projects/$repo"
 
 if [ -d "$dir" ]; then
-  echo "Already exists: $dir"
+  echo "Already exists: $dir" >&2
   echo "$dir"
   exit 0
 fi

@@ -1,0 +1,5 @@
+# Go tools installed with `go install <module>@latest` — one per line, # for comments
+github.com/githiago-f/lazyapi/v2/cmd/lazyapi
+golang.org/x/tools/gopls
+github.com/swaggo/swag/cmd/swag
+github.com/go-task/task/v3/cmd/task

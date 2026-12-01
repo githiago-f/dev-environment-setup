@@ -3,6 +3,12 @@
 set -euo pipefail
 
 PROJECTS="$HOME/projects"
+mkdir -p "$PROJECTS"
+
+# The opener function cd's to whatever this script prints on stdout,
+# so send all tool output (mvn, npm, sbt...) to stderr and keep fd 3 for the final path.
+exec 3>&1 1>&2
+
 initializer=$(printf "java\nzig\nnode\ngo\nscala" | fzf)
 [ -z "$initializer" ] && exit 1
 
@@ -12,6 +18,50 @@ read_def() {
   echo "${var:-$default_value}"
 }
 
+NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+
+load_nvm() {
+  [ -s "$NVM_DIR/nvm.sh" ] || return 1
+  set +u
+  # shellcheck disable=SC1091
+  . "$NVM_DIR/nvm.sh"
+  set -u
+}
+
+# fzf list: newest LTS line, LTS codenames (newest first), installed versions, then a
+# "more..." entry that lists every remote LTS release. Prints the chosen nvm version spec.
+pick_node_version() {
+  local remote="more: all remote LTS versions..." choice
+  choice=$(
+    {
+      echo "lts/*"
+      ls -r "$NVM_DIR/alias/lts" 2>/dev/null | grep -vxF '*' | sed 's#^#lts/#'
+      ls -r "$NVM_DIR/versions/node" 2>/dev/null | sed 's/$/  (installed)/'
+      echo "node  (latest current)"
+      echo "$remote"
+    } | fzf --prompt "node version> " --header "written to .nvmrc"
+  ) || choice="lts/*"
+
+  if [ "$choice" = "$remote" ]; then
+    load_nvm || { echo "lts/*"; return; }
+    set +u  # nvm functions reference unset vars
+    choice=$(nvm ls-remote --lts --no-colors 2>/dev/null |
+      grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+.*' | sed 's/ *$//' | tac |
+      fzf --prompt "remote LTS> ") || choice="lts/*"
+    set -u
+  fi
+  # strip annotations: "v24.1.0  (installed)" / "v22.3.0   (LTS: Jod)" -> first word
+  echo "${choice%% *}"
+}
+
+# install the chosen version if needed and put it on PATH for npm init
+use_node_version() {
+  load_nvm || { echo "nvm not found — using system node" >&2; return; }
+  set +u
+  nvm use "$1" >/dev/null 2>&1 || nvm install "$1"
+  set -u
+}
+
 dir="$PWD"
 
 case "$initializer" in
@@ -19,6 +69,7 @@ case "$initializer" in
     groupId=$(read_def "Group ID" "com.example")
     artifactId=$(read_def "Artifact ID" "demo")
     archetype=$(read_def "Archetype ID" "maven-archetype-quickstart")
+    cd "$PROJECTS"
     MAVEN_OPTS="--enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow" \
       mvn archetype:generate \
         -DgroupId="$groupId" \
@@ -34,9 +85,11 @@ case "$initializer" in
     ;;
   node)
     read -p "Project name: " project
-    read -p "Version (lts/jod): " version
+    version=$(pick_node_version)
     dir="$PROJECTS/$project"
-    mkdir -p "$dir" && cd "$dir" && npm init -y && echo "$version" > .nvmrc
+    mkdir -p "$dir" && cd "$dir" && echo "$version" > .nvmrc
+    use_node_version "$version"
+    npm init -y
     ;;
   go)
     read -p "Project name: " project
@@ -44,10 +97,10 @@ case "$initializer" in
     mkdir -p "$dir" && cd "$dir" && go mod init "github.com/githiago-f/$project"
     ;;
   scala)
+    cd "$PROJECTS"
     sbt new scala/scala3.g8
     dir="$PROJECTS"
     ;;
 esac
 
-echo "$dir"
-cd "$dir"
+echo "$dir" >&3

@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-EMAIL="tfarias@protonmail.com"
+EMAIL="${GIT_EMAIL:-$(git config --global user.email 2>/dev/null || echo "tfarias@protonmail.com")}"
 SSH_KEY="$HOME/.ssh/id_ed25519"
 
-if (ssh -T git@github.com 2>&1 || true) | grep -q "successfully authenticated"; then
-  echo "GitHub SSH already configured — skipping"
-  exit 0
-fi
+github_auth_ok() {
+  (ssh -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1 || true) | grep -q "successfully authenticated"
+}
+
+if github_auth_ok; then
+  echo "GitHub SSH already configured — skipping key setup"
+else
 
 if [ -f "$SSH_KEY" ]; then
   echo "SSH key already exists at $SSH_KEY"
@@ -28,15 +31,26 @@ echo
 echo "   The same key can be used for both; just choose the Key type"
 echo "   from the dropdown in GitHub when adding each one."
 echo
-read -rp "Press Enter after you have added the key to GitHub..."
+if [ -t 0 ]; then
+  read -rp "Press Enter after you have added the key to GitHub..."
 
-echo
-echo "Testing connection to GitHub..."
-if (ssh -T git@github.com 2>&1 || true) | grep -q "successfully authenticated"; then
-  echo "  ✓ Authentication works"
+  echo
+  echo "Testing connection to GitHub..."
+  if github_auth_ok; then
+    echo "  ✓ Authentication works"
+  else
+    echo "  ⚠ SSH connection failed — check your key"
+    exit 1
+  fi
 else
-  echo "  ⚠ SSH connection failed — check your key"
-  exit 1
+  echo "  (non-interactive run: add the key to GitHub later, then re-run this script to test it)"
+fi
+
+fi  # end key setup
+
+if [ ! -f "${SSH_KEY}.pub" ]; then
+  echo "  ⚠ ${SSH_KEY}.pub not found — skipping commit signing setup"
+  exit 0
 fi
 
 echo

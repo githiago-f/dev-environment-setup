@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Safe to run again at any time: each run brings everything up to date.
+#   ./setup.sh                 safe mode: my-scripts, GitHub SSH/signing, nvim config
+#   ./setup.sh --full          everything: packages (yay -Syu), languages, tools, configs
+#   ./setup.sh --full --fresh  same, but reinstall everything even if already current
 INSTALL=false
+export SETUP_FRESH=0
+
+usage() { echo "Usage: $0 [--full] [--fresh]"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --full) INSTALL=true ;;
-    *) echo "Usage: $0 [--full]"; exit 1 ;;
+    --fresh) SETUP_FRESH=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; exit 1 ;;
   esac
   shift
 done
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/lib.sh
+source "$REPO_DIR/scripts/lib.sh"
+is_fresh && echo "=== Fresh mode: reinstalling everything ==="
 BIN_DIR="${HOME}/.local/bin"
 mkdir -p "$BIN_DIR"
 
@@ -24,18 +36,14 @@ export PATH="$BIN_DIR:$PATH"
 
 if $INSTALL; then
   echo "=== Running setup scripts ==="
-  for script in "$REPO_DIR"/scripts/*.sh; do
-    echo "--- Running $(basename "$script") ---"
+  # explicit order: prerequisites (unzip, yay) must run before anything that needs them
+  for name in install_prerequisites install_requirements install_github_releases \
+              setup_languages install_tools github_setup setup_tmux sync_config; do
+    script="$REPO_DIR/scripts/$name.sh"
+    echo "--- Running $name.sh ---"
     bash "$script"
     echo
   done
-
-  echo "=== Configuring low-memory JVM ==="
-  if command -v java >/dev/null 2>&1; then
-    bash "$REPO_DIR/configure-low-memory-jvm.sh"
-  else
-    echo "  Skipping low-memory JVM config (java not on PATH)"
-  fi
 else
   echo "=== Running safe setup scripts ==="
   for script in "$REPO_DIR"/scripts/github_setup.sh "$REPO_DIR"/scripts/sync_config.sh; do
@@ -48,19 +56,6 @@ else
 fi
 
 RC_FILE="$HOME/.bashrc"
-MARKER_START="# >>> setup repo >>>"
-MARKER_END="# <<< setup repo <<<"
-
-register_block() {
-  local marker="$1"
-  local block="$2"
-  if grep -qF "$marker" "$RC_FILE" 2>/dev/null; then
-    echo "Already registered ($marker) in $RC_FILE"
-  else
-    printf '%s\n' "$block" >> "$RC_FILE"
-    echo "Added block to $RC_FILE"
-  fi
-}
 
 echo "=== Registering $BIN_DIR in PATH ==="
 LINE='export PATH="$HOME/.local/bin:$PATH"'
@@ -74,7 +69,6 @@ fi
 echo "=== Registering my-scripts loader in $RC_FILE ==="
 MY_SCRIPTS_DIR="$REPO_DIR/my-scripts"
 read -r -d '' BLOCK <<- 'BLOCK_EOF' || true
-	# >>> setup repo >>>
 	# my-scripts: PATH and opener functions
 	export PATH="__MY_SCRIPTS_DIR__:$PATH"
 	for ___f in "__MY_SCRIPTS_DIR__"/*; do
@@ -84,10 +78,9 @@ read -r -d '' BLOCK <<- 'BLOCK_EOF' || true
 	        eval "function $___n() { local d=\$(\"$___f\") && [ -n \"\$d\" ] && cd \"\$d\"; }"
 	    fi
 	done
-	# <<< setup repo <<<
 BLOCK_EOF
 BLOCK="${BLOCK//__MY_SCRIPTS_DIR__/$MY_SCRIPTS_DIR}"
-register_block "$MARKER_START" "$BLOCK"
+upsert_block "setup repo" "$BLOCK" "$RC_FILE"
 
 echo
 echo "=== Setup complete ==="

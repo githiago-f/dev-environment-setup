@@ -1,19 +1,45 @@
 #!/usr/bin/env bash
 # opener: cd
+# Pick a project, a git worktree of a project, or a ~/.config entry and cd into it.
+#   op            # fuzzy pick
+#   op foo        # pre-filter with "foo" (jumps straight in if only one match)
 set -euo pipefail
 
-if command -v fd &>/dev/null; then
-  projects=$(fd . -d 1 -t d ~/projects 2>/dev/null | grep -v '/key-secret$' || true)
-  configs=$(fd . -d 1 ~/.config/ 2>/dev/null || true)
-elif command -v fdfind &>/dev/null; then
-  projects=$(fdfind . -d 1 -t d ~/projects 2>/dev/null | grep -v '/key-secret$' || true)
-  configs=$(fdfind . -d 1 ~/.config/ 2>/dev/null || true)
-else
-  projects=$(find ~/projects -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -v '/key-secret$' || true)
-  configs=$(find ~/.config/ -mindepth 1 -maxdepth 1 2>/dev/null || true)
-fi
+PROJECTS="$HOME/projects"
+EXCLUDE='/key-secret$'
 
-dir=$(printf "%s\n%s" "$projects" "$configs" | grep -v "^$" | fzf)
+list_projects() {
+  local p wt
+  for p in "$PROJECTS"/*/; do
+    p="${p%/}"
+    [ -d "$p" ] || continue
+    [[ "$p" =~ $EXCLUDE ]] && continue
+    echo "$p"
+
+    # worktrees registered in git (any layout); missing/prunable ones fail the -d test
+    if [ -e "$p/.git" ] || [ -f "$p/HEAD" ]; then
+      git -C "$p" worktree list --porcelain 2>/dev/null |
+        sed -n 's/^worktree //p' |
+        while IFS= read -r wt; do
+          [ "$wt" != "$p" ] && [ -d "$wt" ] && echo "$wt"
+        done
+    fi
+
+    # the projects/{project}/worktree[s]/{name} convention, even if git doesn't know it
+    for wt in "$p"/worktree/*/ "$p"/worktrees/*/; do
+      [ -d "$wt" ] && echo "${wt%/}"
+    done
+  done
+}
+
+list_configs() {
+  find "$HOME/.config" -mindepth 1 -maxdepth 1 2>/dev/null | sort
+}
+
+preview='git -C {} log --oneline --decorate -8 2>/dev/null || ls -la {}'
+
+dir=$({ list_projects; list_configs; } | awk 'NF && !seen[$0]++' |
+  fzf --query "${1:-}" --select-1 --preview "$preview" --preview-window=right,50%) || exit 1
 [ -z "$dir" ] && exit 1
 
 echo "$dir"

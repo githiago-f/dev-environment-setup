@@ -15,3 +15,4 @@ graphviz
 imagemagick
 ttf-jetbrains-mono-nerd
 neovim-nightly-bin
+github-cli

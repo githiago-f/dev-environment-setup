@@ -1,29 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-install_with_pacman() {
-  local pkg="$1"
-  if pacman -Qi "$pkg" &>/dev/null; then
-    echo "  $pkg already installed"
-    return 0
-  fi
-  echo "  Installing $pkg..."
-  sudo pacman -S --noconfirm "$pkg"
-}
+source "$(dirname "$0")/lib.sh"
 
 echo "=== Installing prerequisites ==="
 
-install_with_pacman zip
-install_with_pacman unzip
+# shellcheck disable=SC2046
+sudo pacman -S $(pkg_flags) zip unzip base-devel git
 
 if command -v yay &>/dev/null; then
-  echo "  yay already installed"
+  if is_fresh; then
+    yay_pkg=$(pacman -Qqo "$(command -v yay)" 2>/dev/null || echo yay-bin)
+    echo "  Reinstalling $yay_pkg..."
+    yay -S --noconfirm "$yay_pkg"
+  else
+    echo "  yay already installed (upgraded with the system by yay -Syu)"
+  fi
 else
   echo "  Installing yay..."
-  sudo pacman -S --needed --noconfirm base-devel git
-  git clone https://aur.archlinux.org/yay.git /tmp/yay-install
-  (cd /tmp/yay-install && makepkg -si --noconfirm)
-  rm -rf /tmp/yay-install
+  build="$(mktemp -d)"
+  git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$build/yay-bin"
+  (cd "$build/yay-bin" && makepkg -si --needed --noconfirm)
+  rm -rf "$build"
 fi
 
 echo "=== Prerequisites installed ==="
