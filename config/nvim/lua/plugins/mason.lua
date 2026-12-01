@@ -30,12 +30,23 @@ local servers = {
   "stylua",
   "ruff",
   "google-java-format",
+  -- debug adapters (plugins/dap.lua)
+  "delve",
+  "debugpy",
+  "js-debug-adapter",
+  "java-debug-adapter",
+  "java-test",
+  "codelldb",
 }
 
+-- refresh first: on a new machine the registry is not downloaded yet and every
+-- get_package() would fail (silently skipping all installs)
 local registry = require("mason-registry")
-for _, name in ipairs(servers) do
-  local ok, package = pcall(registry.get_package, name)
-  if ok and not package:is_installed() then
-    package:install()
+registry.refresh(function()
+  for _, name in ipairs(servers) do
+    local ok, package = pcall(registry.get_package, name)
+    if ok and not package:is_installed() then
+      package:install()
+    end
   end
-end
+end)

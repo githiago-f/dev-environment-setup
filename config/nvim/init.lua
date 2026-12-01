@@ -20,6 +20,7 @@ require("plugins/neogit")
 require("plugins/diffview")
 require("plugins/plantuml")
 require("plugins/neotest")
+require("plugins/dap")
 
 require("config.keymaps")
 

@@ -121,6 +121,7 @@ miniclue.setup({
 		{ mode = "n", keys = "<Leader>s", desc = "+Windows" },
 		{ mode = "n", keys = "<Leader>t", desc = "+Terminal" },
 		{ mode = "n", keys = "<Leader>T", desc = "+Tests" },
+		{ mode = { "n", "x" }, keys = "<Leader>D", desc = "+Debug" },
 		{ mode = "n", keys = "<Leader>x", desc = "+Scripts" },
 		{ mode = { "n", "x" }, keys = "<Leader>c", desc = "+Code" },
 	},

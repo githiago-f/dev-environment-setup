@@ -193,6 +193,34 @@ map("n", "<leader>TO", function() nt().output_panel.toggle() end, { desc = "Outp
 map("n", "]t", function() nt().jump.next({ status = "failed" }) end, { desc = "Next failed test" })
 map("n", "[t", function() nt().jump.prev({ status = "failed" }) end, { desc = "Previous failed test" })
 
+map("n", "<leader>Td", function() nt().run.run({ strategy = "dap" }) end, { desc = "Debug nearest test" })
+
+-- Debug (nvim-dap) — breakpoints and the current line show in the gutter -------
+local function dap() return require("dap") end
+map("n", "<F5>", function() dap().continue() end, { desc = "Debug: start / continue" })
+map("n", "<F10>", function() dap().step_over() end, { desc = "Debug: step over" })
+map("n", "<F11>", function() dap().step_into() end, { desc = "Debug: step into" })
+map("n", "<S-F11>", function() dap().step_out() end, { desc = "Debug: step out" })
+map("n", "<leader>Dc", function() dap().continue() end, { desc = "Start / continue" })
+map("n", "<leader>Db", function() dap().toggle_breakpoint() end, { desc = "Toggle breakpoint" })
+map("n", "<leader>DB", function()
+  dap().set_breakpoint(vim.fn.input("Condition: "))
+end, { desc = "Conditional breakpoint" })
+map("n", "<leader>Dp", function()
+  dap().set_breakpoint(nil, nil, vim.fn.input("Log message ({expr} interpolated): "))
+end, { desc = "Log point" })
+map("n", "<leader>DC", function() dap().run_to_cursor() end, { desc = "Run to cursor" })
+map("n", "<leader>Do", function() dap().step_over() end, { desc = "Step over" })
+map("n", "<leader>Di", function() dap().step_into() end, { desc = "Step into" })
+map("n", "<leader>DO", function() dap().step_out() end, { desc = "Step out" })
+map("n", "<leader>Dl", function() dap().run_last() end, { desc = "Run last" })
+map("n", "<leader>Dr", function() dap().repl.toggle() end, { desc = "REPL" })
+map("n", "<leader>Dt", function() dap().terminate() end, { desc = "Terminate" })
+map("n", "<leader>Du", function() require("dapui").toggle() end, { desc = "Toggle UI" })
+map({ "n", "x" }, "<leader>De", function() require("dapui").eval() end, { desc = "Evaluate expression" })
+map("n", "<leader>DX", function() dap().clear_breakpoints() end, { desc = "Clear breakpoints" })
+map("n", "<leader>Df", function() require("fzf-lua").dap_breakpoints() end, { desc = "List breakpoints" })
+
 -- Scripts (my-scripts from the setup repo) -----------------------------------
 local function float_term(cmd)
   local buf = vim.api.nvim_create_buf(false, true)
