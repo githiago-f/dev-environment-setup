@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
+# GitHub SSH access + signed commits ("Verified" on GitHub), with one Ed25519 key:
+#   1. creates ~/.ssh/id_ed25519 if missing (comment = your git email)
+#   2. uploads it to GitHub as an authentication key AND a signing key with `gh`
+#      (asks gh for the needed scopes once, interactively); without gh, prints the
+#      manual steps instead
+#   3. checks SSH access to GitHub
+#   4. configures git to sign every commit and tag with the key, and to verify locally
+#   5. warns when the commit email is not a verified email of your GitHub account
+#      (GitHub only shows "Verified" when it is)
+# Safe to re-run: keys already on GitHub are not uploaded again.
 set -euo pipefail
 
 # the key comment and the signing identity use this email; without one, nothing is set up
 EMAIL="${GIT_EMAIL:-$(git config --global user.email 2>/dev/null || true)}"
 SSH_KEY="$HOME/.ssh/id_ed25519"
+SCOPES="admin:public_key,admin:ssh_signing_key,user:email"
 
 if [ -z "$EMAIL" ]; then
   echo "No git email configured — skipping SSH key and commit signing setup."
@@ -11,76 +22,117 @@ if [ -z "$EMAIL" ]; then
   exit 0
 fi
 
-github_auth_ok() {
-  (ssh -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1 || true) | grep -q "successfully authenticated"
+interactive() { [ -t 0 ]; }
+github_ssh_ok() {
+  (ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -T git@github.com 2>&1 || true) | grep -q "successfully authenticated"
 }
 
-if github_auth_ok; then
-  echo "GitHub SSH already configured — skipping key setup"
-else
-
+echo "=== SSH key ==="
 if [ -f "$SSH_KEY" ]; then
-  echo "SSH key already exists at $SSH_KEY"
+  echo "  $SSH_KEY exists"
 else
-  echo "Generating a new Ed25519 SSH key..."
   mkdir -p "$(dirname "$SSH_KEY")"
   chmod 700 "$(dirname "$SSH_KEY")"
-  ssh-keygen -t ed25519 -C "$EMAIL" -f "$SSH_KEY" -N ""
+  ssh-keygen -q -t ed25519 -C "$EMAIL" -f "$SSH_KEY" -N ""
+  echo "  Generated $SSH_KEY"
 fi
+PUB="$(cat "${SSH_KEY}.pub")"
+KEY_ID="$(awk '{print $1" "$2}' "${SSH_KEY}.pub")"   # type + key, without the comment
 
 echo
-echo "=== Your public SSH key ==="
-cat "${SSH_KEY}.pub"
-echo
-echo "1. Copy the key above"
-echo "2. Go to https://github.com/settings/ssh/new"
-echo "3. Add it as an Authentication key (for Git push/pull) — click Save"
-echo "4. Add it again as a Signing key   (for commit verification) — click Save"
-echo
-echo "   The same key can be used for both; just choose the Key type"
-echo "   from the dropdown in GitHub when adding each one."
-echo
-if [ -t 0 ]; then
-  read -rp "Press Enter after you have added the key to GitHub..."
-
-  echo
-  echo "Testing connection to GitHub..."
-  if github_auth_ok; then
-    echo "  ✓ Authentication works"
-  else
-    echo "  ⚠ SSH connection failed — check your key"
-    exit 1
+echo "=== GitHub keys ==="
+gh_ready() {
+  command -v gh >/dev/null 2>&1 || return 1
+  gh auth status -h github.com >/dev/null 2>&1 || {
+    interactive || return 1
+    echo "  Logging in to GitHub with gh (browser / device code)..."
+    gh auth login -h github.com -w -s "$SCOPES" || return 1
+  }
+  local have
+  have=$(gh auth status -h github.com 2>&1 | sed -n "s/.*Token scopes: //p")
+  local s missing=()
+  for s in ${SCOPES//,/ }; do
+    grep -q "'$s'" <<<"$have" || missing+=("$s")
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    interactive || { echo "  gh token lacks: ${missing[*]} (re-run interactively to grant them)"; return 1; }
+    echo "  gh needs extra permissions once: ${missing[*]}"
+    gh auth refresh -h github.com -s "$SCOPES" || return 1
   fi
+}
+
+# upload_key <authentication|signing> <api path>
+upload_key() {
+  local type="$1" path="$2"
+  if gh api --paginate "$path" --jq '.[].key' 2>/dev/null | awk '{print $1" "$2}' | grep -qxF "$KEY_ID"; then
+    echo "  ✓ already on GitHub as $type key"
+  else
+    gh ssh-key add "${SSH_KEY}.pub" --type "$type" --title "$(hostname) ($type)" >/dev/null
+    echo "  ✓ uploaded as $type key"
+  fi
+}
+
+if gh_ready; then
+  upload_key authentication user/keys
+  upload_key signing user/ssh_signing_keys
+  GH_OK=1
 else
-  echo "  (non-interactive run: add the key to GitHub later, then re-run this script to test it)"
-fi
-
-fi  # end key setup
-
-if [ ! -f "${SSH_KEY}.pub" ]; then
-  echo "  ⚠ ${SSH_KEY}.pub not found — skipping commit signing setup"
-  exit 0
+  GH_OK=0
+  if ! github_ssh_ok; then
+    echo "  gh is not available or not authorized — add the key by hand:"
+    echo
+    echo "  $PUB"
+    echo
+    echo "  1. https://github.com/settings/ssh/new — Key type: Authentication key — Save"
+    echo "  2. same page again                     — Key type: Signing key        — Save"
+    if interactive; then
+      read -rp "  Press Enter after adding both keys..."
+    else
+      echo "  (non-interactive run: add the key later, then re-run this script)"
+    fi
+  fi
 fi
 
 echo
-echo "=== Configuring Git for SSH commit signing ==="
+echo "=== GitHub SSH access ==="
+if github_ssh_ok; then
+  echo "  ✓ ssh -T git@github.com works"
+elif interactive; then
+  echo "  ⚠ SSH connection to GitHub failed — check the key on https://github.com/settings/keys"
+  exit 1
+else
+  echo "  (not verified: GitHub does not accept this key yet)"
+fi
 
+echo
+echo "=== Commit signing ==="
 git config --global gpg.format ssh
 git config --global user.signingkey "${SSH_KEY}.pub"
 git config --global commit.gpgsign true
 git config --global tag.gpgsign true
-echo "  ✓ Git is now configured to sign all commits and tags with your SSH key"
+echo "  ✓ every commit and tag is signed with ${SSH_KEY}.pub"
 
 ALLOWED_SIGNERS="$HOME/.ssh/allowed_signers"
-if ! grep -q "$EMAIL" "$ALLOWED_SIGNERS" 2>/dev/null; then
-  echo "$EMAIL namespaces=\"git\" $(cat "${SSH_KEY}.pub")" >> "$ALLOWED_SIGNERS"
-  echo "  ✓ Added your key to $ALLOWED_SIGNERS for local verification"
+line="$EMAIL namespaces=\"git\" $KEY_ID"
+# match email + key (older lines also carry the key comment)
+if grep -F "$KEY_ID" "$ALLOWED_SIGNERS" 2>/dev/null | grep -qF "$EMAIL"; then
+  echo "  ✓ key already in $ALLOWED_SIGNERS"
 else
-  echo "  ✓ Your key is already in $ALLOWED_SIGNERS"
+  echo "$line" >> "$ALLOWED_SIGNERS"
+  echo "  ✓ added key to $ALLOWED_SIGNERS (git log --show-signature verifies locally)"
 fi
 git config --global gpg.ssh.allowedSignersFile "$ALLOWED_SIGNERS"
-echo "  ✓ Git is configured to use $ALLOWED_SIGNERS"
+
+if [ "$GH_OK" = 1 ]; then
+  verified=$(gh api user/emails --jq '.[] | select(.verified) | .email' 2>/dev/null || true)
+  if [ -n "$verified" ] && ! grep -qixF "$EMAIL" <<<"$verified"; then
+    echo "  ⚠ $EMAIL is not a verified email on your GitHub account, so commits will not"
+    echo "    show as Verified. Add it at https://github.com/settings/emails or change"
+    echo "    git config --global user.email to one of: $(paste -sd' ' <<<"$verified")"
+  elif [ -n "$verified" ]; then
+    echo "  ✓ $EMAIL is verified on GitHub — signed commits will show as Verified"
+  fi
+fi
 
 echo
-echo "=== SSH signing setup complete ==="
-echo "Your next commit can be signed with: git commit -S -m \"message\""
+echo "=== GitHub setup complete ==="
