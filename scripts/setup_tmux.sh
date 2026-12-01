@@ -93,6 +93,7 @@ for repo in tmux-plugins/tmux-resurrect tmux-plugins/tmux-continuum; do
   retry 3 sync_plugin "$repo" || plugins_failed=1
 done
 
+if ! is_server; then
 echo
 echo "=== Configuring kitty ==="
 KITTY_CONF="$HOME/.config/kitty/kitty.conf"
@@ -104,6 +105,7 @@ else
   printf '\nconfirm_os_window_close 0\n' >> "$KITTY_CONF"
   echo "Added confirm_os_window_close 0 to $KITTY_CONF"
 fi
+fi  # desktop only
 
 echo
 echo "=== Registering tmux auto-start in bashrc ==="

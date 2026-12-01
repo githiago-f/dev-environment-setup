@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Post-setup assertions. Run as the target user in an interactive shell so ~/.bashrc
-# is loaded the way a new terminal would load it:   bash -i tests/checks.sh [--full]
+# is loaded the way a new terminal would load it:   bash -i tests/checks.sh [--full] [--server]
 # Prints PASS/FAIL lines; exit status is the number of failures (capped at 255).
 FULL=false
-[ "${1:-}" = "--full" ] && FULL=true
+SERVER=false
+for arg in "$@"; do
+  case "$arg" in --full) FULL=true ;; --server) SERVER=true ;; esac
+done
 
 fails=0
 check() {
@@ -27,18 +30,48 @@ check "nvim config synced"                test -f ~/.config/nvim/init.lua
 check "git signing configured"            test "$(git config --global gpg.format)" = ssh
 
 if $FULL; then
-  for bin in yay fzf rg fd gh nvim tmux lazygit go zig golangci-lint node npm lazyapi gopls swag task ztask claude; do
+  # every profile
+  for bin in yay fzf rg fd gh nvim tmux lazygit jq; do
     check "$bin on PATH" command -v "$bin"
   done
+  check "'tmux' block exactly once"       one_block "tmux"
+  check "tmux.conf present"               test -f ~/.config/tmux/tmux.conf
+fi
+
+if $FULL && ! $SERVER; then
+  # desktop: languages, dev tools, Proton apps, kitty
+  for bin in go zig golangci-lint node npm lazyapi gopls swag task ztask claude pass-cli; do
+    check "$bin on PATH" command -v "$bin"
+  done
+  check "Proton VPN + Pass installed"     pacman -Q proton-vpn-gtk-app proton-pass-bin proton-pass-cli-bin
   check "nvm loaded"                      declare -f nvm
   check "nvm default alias set"           test -s "$NVM_DIR/alias/default"
   check "sdk loaded"                      declare -f sdk
-  check "'tmux' block exactly once"       one_block "tmux"
   check "nvm loader at most once"         at_most_once 'NVM_DIR/nvm.sh'
   check "sdkman init at most once"        at_most_once 'sdkman-init.sh'
   check "go/bin on PATH once in .bashrc"  at_most_once 'go/bin'
-  check "tmux.conf present"               test -f ~/.config/tmux/tmux.conf
   check "kitty option set once"           test "$(grep -c confirm_os_window_close ~/.config/kitty/kitty.conf)" = 1
+fi
+
+if $FULL && $SERVER; then
+  # server: home lab, no desktop apps
+  for bin in docker wg qrencode wg-peer; do
+    check "$bin on PATH" command -v "$bin"
+  done
+  check "no desktop apps (kitty, Proton)" bash -c '! command -v kitty && ! pacman -Q proton-vpn-gtk-app'
+  check "profile remembered as server"    test "$(cat ~/.local/state/setup-repo/profile)" = server
+  check "homelab files installed"         test -f ~/homelab/compose.yaml -a -f ~/homelab/Caddyfile -a -x ~/homelab/bootstrap-adguard.sh
+  check ".env private, values generated"  bash -c '[ "$(stat -c %a ~/homelab/.env)" = 600 ] && grep -q "^ADGUARD_PASSWORD=..*" ~/homelab/.env'
+  check "compose config valid"            bash -c 'cd ~/homelab && sudo docker compose config --quiet'
+  check "WireGuard server config (600)"   bash -c '[ "$(sudo stat -c %a /etc/wireguard/wg0.conf)" = 600 ] && sudo grep -q "^Address = 10.13.13.1/24" /etc/wireguard/wg0.conf'
+  # a device is added once; later runs must keep it and refuse a duplicate
+  [ -f ~/homelab/wireguard/ci-phone.conf ] || wg-peer ci-phone >/dev/null 2>&1
+  check "wg-peer wrote a client config"   grep -q "^Address = 10.13.13.2/32" ~/homelab/wireguard/ci-phone.conf
+  check "wg-peer refuses a duplicate"     bash -c '! wg-peer ci-phone'
+  check "server has exactly one peer"     test "$(sudo grep -c '^\[Peer\]' /etc/wireguard/wg0.conf)" = 1
+fi
+
+if $FULL; then
   check "ts / keys on PATH"               command -v ts keys
   check "tmux.conf loads without errors"  tmux -L checks -f ~/.config/tmux/tmux.conf start-server \; show -gv prefix
   check "tmux-resurrect + continuum"      test -f ~/.config/tmux/plugins/tmux-resurrect/resurrect.tmux -a -f ~/.config/tmux/plugins/tmux-continuum/continuum.tmux

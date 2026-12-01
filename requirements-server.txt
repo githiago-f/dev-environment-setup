@@ -1,0 +1,8 @@
+# Headless home-lab box (setup.sh --profile server), see homelab/
+openssh
+docker
+docker-compose
+docker-buildx
+wireguard-tools
+nftables
+qrencode

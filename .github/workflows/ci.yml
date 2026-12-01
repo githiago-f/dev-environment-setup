@@ -24,13 +24,13 @@ jobs:
       - uses: actions/checkout@v5
       - name: Syntax check
         run: |
-          for f in setup.sh test_setup.sh test_docker.sh update_local.sh scripts/*.sh tests/*.sh my-scripts/*; do
+          for f in setup.sh test_setup.sh test_docker.sh update_local.sh scripts/*.sh tests/*.sh homelab/*.sh my-scripts/*; do
             bash -n "$f" || { echo "::error file=$f::syntax error"; exit 1; }
           done
       - name: ShellCheck
         run: |
           shellcheck --version
-          shellcheck -x -S warning setup.sh test_setup.sh test_docker.sh scripts/*.sh tests/*.sh my-scripts/*
+          shellcheck -x -S warning setup.sh test_setup.sh test_docker.sh scripts/*.sh tests/*.sh homelab/*.sh my-scripts/*
 
   unit:
     name: Unit (test_setup.sh)
@@ -48,6 +48,30 @@ jobs:
       - uses: actions/checkout@v5
       - run: bash test_docker.sh --safe
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  homelab-stack:
+    name: Home-lab stack (Caddy + AdGuard, real docker)
+    needs: [lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tests/homelab_stack.sh
+
+  container-server:
+    name: Arch container, server profile (2 runs + --fresh)
+    needs: [lint, unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: setup.sh --full --profile server, re-run, then --fresh
+        run: bash test_docker.sh
+        env:
+          PROFILE: server
+          RUNS: "2"
+          FRESH: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   container-full:

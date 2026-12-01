@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# wg-peer <name> — add a device (phone, laptop) to the home-lab WireGuard server.
+# Writes ~/homelab/wireguard/<name>.conf and prints it as a QR code for the WireGuard app.
+# The device reaches only the lab server (its WireGuard and LAN address) and uses AdGuard
+# for DNS; the rest of its traffic does not go through the tunnel.
+set -euo pipefail
+
+name="${1:-}"
+if [[ ! "$name" =~ ^[A-Za-z0-9_-]+$ ]]; then
+  echo "usage: wg-peer <name>   (letters, digits, - and _)" >&2
+  exit 2
+fi
+
+HOMELAB="${HOMELAB_DIR:-$HOME/homelab}"
+CONF=/etc/wireguard/wg0.conf
+OUT="$HOMELAB/wireguard/$name.conf"
+
+if ! sudo test -f "$CONF"; then
+  echo "wg-peer: $CONF not found — run ./setup.sh --full --profile server first" >&2
+  exit 1
+fi
+# shellcheck disable=SC1091
+[ -f "$HOMELAB/.env" ] && { set -a; . "$HOMELAB/.env"; set +a; }
+
+if sudo grep -qx "# peer: $name" "$CONF"; then
+  echo "wg-peer: '$name' already exists — its config is $OUT" >&2
+  exit 1
+fi
+
+# next free address in 10.13.13.2-254
+used=$(sudo grep -oE '^AllowedIPs = 10\.13\.13\.[0-9]+' "$CONF" | awk -F. '{print $4}' || true)
+n=2
+while grep -qx "$n" <<<"$used"; do n=$((n + 1)); done
+if [ "$n" -gt 254 ]; then echo "wg-peer: no free addresses left" >&2; exit 1; fi
+
+client_key=$(wg genkey)
+client_pub=$(wg pubkey <<<"$client_key")
+psk=$(wg genpsk)
+server_pub=$(sudo awk '/^PrivateKey/ {print $3}' "$CONF" | wg pubkey)
+
+printf '%s\n' "" "# peer: $name" "[Peer]" "PublicKey = $client_pub" "PresharedKey = $psk" \
+  "AllowedIPs = 10.13.13.$n/32" | sudo tee -a "$CONF" >/dev/null
+
+# apply to the running interface without dropping the other peers
+if ip link show wg0 >/dev/null 2>&1; then
+  sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'
+fi
+
+endpoint="${WG_ENDPOINT:-}"
+if [ -z "$endpoint" ]; then
+  echo "wg-peer: WG_ENDPOINT is empty in $HOMELAB/.env — using YOUR_PUBLIC_IP; edit the config" >&2
+  endpoint="YOUR_PUBLIC_IP"
+fi
+allowed="10.13.13.0/24"
+[ -n "${LAB_IP:-}" ] && allowed="$allowed, ${LAB_IP}/32"
+
+mkdir -p "$HOMELAB/wireguard"
+umask 077
+cat > "$OUT" <<EOF
+[Interface]
+PrivateKey = $client_key
+Address = 10.13.13.$n/32
+DNS = 10.13.13.1
+
+[Peer]
+PublicKey = $server_pub
+PresharedKey = $psk
+Endpoint = $endpoint:${WG_PORT:-51820}
+AllowedIPs = $allowed
+PersistentKeepalive = 25
+EOF
+
+echo "Added '$name' as 10.13.13.$n — config: $OUT"
+if command -v qrencode >/dev/null 2>&1 && [ -t 1 ]; then
+  qrencode -t ansiutf8 < "$OUT"
+  echo "Scan with the WireGuard app (Add tunnel > Scan from QR code)."
+fi

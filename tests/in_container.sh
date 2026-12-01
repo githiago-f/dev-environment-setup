@@ -3,14 +3,21 @@
 # Runs setup.sh RUNS times as a normal sudo user, then once more with --fresh, and after
 # every run checks the result and that re-running left .bashrc and configs unchanged.
 #
-# env: MODE (--full | ""), RUNS (default 3), FRESH (1 = add a final --fresh run)
+# env: MODE (--full | ""), RUNS (default 3), FRESH (1 = add a final --fresh run),
+#      PROFILE (desktop | server, default desktop)
 set -euo pipefail
 
 MODE="${MODE---full}"
 RUNS="${RUNS:-3}"
 FRESH="${FRESH:-1}"
+PROFILE="${PROFILE:-desktop}"
 FULL_FLAG=""
 [ "$MODE" = "--full" ] && FULL_FLAG="--full"
+CHECK_FLAGS="$FULL_FLAG"
+if [ "$PROFILE" = server ]; then
+  MODE="$MODE --profile server"
+  CHECK_FLAGS="$CHECK_FLAGS --server"
+fi
 
 echo "### bootstrap container"
 pacman -Syu --noconfirm --needed sudo git base-devel openssh which >/dev/null
@@ -23,7 +30,7 @@ as_dev() { su - dev -w GITHUB_TOKEN -c "$1"; }
 
 # files whose content must not change between re-runs
 snapshot() {
-  as_dev 'cd ~ && sha256sum .bashrc .config/tmux/tmux.conf .config/kitty/kitty.conf .gitconfig 2>/dev/null' || true
+  as_dev 'cd ~ && sha256sum .bashrc .config/tmux/tmux.conf .config/kitty/kitty.conf .gitconfig homelab/.env homelab/compose.yaml 2>/dev/null' || true
 }
 
 plan=()
@@ -47,7 +54,7 @@ for args in "${plan[@]}"; do
 
   echo "### checks after run $run"
   cfail=0
-  as_dev "bash -i ~/setup/tests/checks.sh $FULL_FLAG 2>/dev/null </dev/null" || cfail=$?
+  as_dev "bash -i ~/setup/tests/checks.sh $CHECK_FLAGS 2>/dev/null </dev/null" || cfail=$?
 
   snap=$(snapshot)
   idem="n/a"

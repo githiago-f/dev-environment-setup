@@ -1,0 +1,20 @@
+# HTTPS for every lab service from Caddy's own certificate authority (nothing is exposed to
+# the internet, so public certificates are not needed). Trust it once per device: the root
+# certificate is ~/homelab/data/caddy/caddy/pki/authorities/local/root.crt
+{
+	local_certs
+}
+
+{$LAB_DOMAIN} {
+	respond <<HTML
+		<!doctype html><meta charset="utf-8"><title>lab</title>
+		<body style="font:16px system-ui;background:#1e1e2e;color:#cdd6f4;padding:40px">
+		<h1 style="color:#fab387">lab</h1>
+		<p><a style="color:#cba6f7" href="https://adguard.{$LAB_DOMAIN}">adguard.{$LAB_DOMAIN}</a> — DNS and ad blocking</p>
+		</body>
+		HTML 200
+}
+
+adguard.{$LAB_DOMAIN} {
+	reverse_proxy adguardhome:3000
+}

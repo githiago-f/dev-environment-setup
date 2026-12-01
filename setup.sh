@@ -5,15 +5,22 @@ set -euo pipefail
 #   ./setup.sh                 safe mode: my-scripts, GitHub SSH/signing, nvim config
 #   ./setup.sh --full          everything: packages (yay -Syu), languages, tools, configs
 #   ./setup.sh --full --fresh  same, but reinstall everything even if already current
+#   --profile desktop|server   desktop (default): workstation / WSL with kitty, fonts, Proton
+#                              apps, languages; server: headless home-lab box (homelab/).
+#                              Remembered, so later runs keep the same profile.
 INSTALL=false
 export SETUP_FRESH=0
+PROFILE_ARG=""
 
-usage() { echo "Usage: $0 [--full] [--fresh]"; }
+usage() { echo "Usage: $0 [--full] [--fresh] [--profile desktop|server]"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --full) INSTALL=true ;;
     --fresh) SETUP_FRESH=1 ;;
+    --profile)
+      shift
+      case "${1:-}" in desktop|server) PROFILE_ARG="$1" ;; *) usage; exit 1 ;; esac ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 1 ;;
   esac
@@ -21,8 +28,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
+[ -n "$PROFILE_ARG" ] && export SETUP_PROFILE="$PROFILE_ARG"
 # shellcheck source=scripts/lib.sh
 source "$REPO_DIR/scripts/lib.sh"
+export SETUP_PROFILE
+echo "$SETUP_PROFILE" > "$STATE_DIR/profile"
+echo "=== Profile: $SETUP_PROFILE ==="
 is_fresh && echo "=== Fresh mode: reinstalling everything ==="
 FAILED=()
 BIN_DIR="${HOME}/.local/bin"
@@ -39,8 +50,14 @@ if $INSTALL; then
   echo "=== Running setup scripts ==="
   # explicit order: prerequisites (unzip, yay) must run before anything that needs them
   # a failing script (often a download) is reported at the end instead of stopping the rest
-  for name in install_prerequisites install_requirements install_github_releases \
-              setup_languages install_tools github_setup setup_tmux sync_config; do
+  if is_server; then
+    steps=(install_prerequisites install_requirements install_github_releases
+           github_setup setup_tmux sync_config setup_homelab)
+  else
+    steps=(install_prerequisites install_requirements install_github_releases
+           setup_languages install_tools github_setup setup_tmux sync_config)
+  fi
+  for name in "${steps[@]}"; do
     script="$REPO_DIR/scripts/$name.sh"
     echo "--- Running $name.sh ---"
     bash "$script" || FAILED+=("$name.sh")

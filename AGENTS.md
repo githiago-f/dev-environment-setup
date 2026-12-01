@@ -1,6 +1,6 @@
 # dev-environment-setup
 
-Personal Arch Linux dev environment bootstrapper. Installs tools via pacman/yay and GitHub releases, configures SSH/Git signing, tmux, kitty, Neovim, and custom shell scripts.
+Personal Arch Linux bootstrapper with two profiles: `desktop` (default; workstation/WSL dev environment with kitty, Neovim, tmux, languages, Proton VPN + Pass) and `server` (headless home-lab box: Docker stack with Caddy, AdGuard Home, Proton VPN egress, plus WireGuard remote access).
 
 ## Entrypoints
 
@@ -8,8 +8,10 @@ Personal Arch Linux dev environment bootstrapper. Installs tools via pacman/yay 
   - No flag: safe mode — runs only `github_setup.sh` and `sync_config.sh`
   - `--full`: runs all scripts under `scripts/`
   - `--fresh` (with `--full`): reinstall everything even if current; never deletes user data (node versions, JDKs, keys)
+  - `--profile desktop|server`: remembered in `~/.local/state/setup-repo/profile`, so later runs keep it
 - `bash test_setup.sh` — tests block registration, opener functions, idempotency, PATH injection
-- `bash test_docker.sh [--safe]` — fresh archlinux container: runs `setup.sh` 3× then once with `--fresh` (`RUNS`, `FRESH`, `KEEP` env), runs `tests/checks.sh` after each run and fails if `.bashrc`/configs changed between runs
+- `bash tests/homelab_stack.sh` — runs the real compose stack on spare ports, configures AdGuard twice, checks DNS rewrites and the Caddy HTTPS proxy (needs docker)
+- `bash test_docker.sh [--safe]` (`PROFILE=server` for the home-lab profile) — fresh archlinux container: runs `setup.sh` 3× then once with `--fresh` (`RUNS`, `FRESH`, `KEEP` env), runs `tests/checks.sh` after each run and fails if `.bashrc`/configs changed between runs
 
 ## Re-running
 
@@ -20,7 +22,7 @@ Personal Arch Linux dev environment bootstrapper. Installs tools via pacman/yay 
 - Go tools `go install @latest`; ztask rebuilt when a new release exists; `claude update`
 - `.bashrc` blocks (`# >>> name >>>` … `# <<< name <<<`) are rewritten in place with `upsert_block` from `scripts/lib.sh`, never duplicated; config files are written only when changed, with a timestamped `.bak`
 
-## Scripts (run by `setup.sh --full` in this explicit order)
+## Scripts (run by `setup.sh --full` in this explicit order; server profile: prerequisites, requirements, releases, github_setup, tmux, sync_config, setup_homelab)
 
 1. `install_prerequisites.sh` — zip, unzip, base-devel, git, yay (`yay-bin` from AUR)
 2. `install_requirements.sh` — system upgrade + packages from `requirements.txt`
@@ -30,10 +32,12 @@ Personal Arch Linux dev environment bootstrapper. Installs tools via pacman/yay 
 6. `github_setup.sh` — SSH key gen, GitHub auth test, Git commit signing (SSH)
 7. `setup_tmux.sh` — tmux config (shared nvim/tmux navigation, session popups, resurrect/continuum cloned into `~/.config/tmux/plugins`, `bind -N` notes on every custom key), kitty `confirm_os_window_close 0`, tmux auto-start in `.bashrc`
 8. `sync_config.sh` — mirrors `config/nvim/` → `~/.config/nvim/` (files not in the repo are moved to `~/.local/state/setup-repo/nvim-removed-<ts>/`)
+9. `setup_homelab.sh` (server only) — installs `homelab/` to `~/homelab`, creates `.env` once (LAN IP, generated AdGuard password; later runs only append new settings), creates `/etc/wireguard/wg0.conf` once, starts docker + `wg-quick@wg0`, `docker compose pull && up -d` (gluetun only when `PROTON_WIREGUARD_PRIVATE_KEY` is set), then `bootstrap-adguard.sh` (AdGuard HTTP API: wizard, Quad9 DoH upstream, `*.LAB_DOMAIN` rewrite)
 
 ## Constraints
 
 - **Arch Linux only** — uses `pacman` + `yay`. Other distros will fail on `requirements.txt`.
+- Home lab: nothing is exposed to the internet except the WireGuard UDP port; services use Caddy's local CA (`local_certs`), names under `home.arpa`.
 
 ## Opener scripts
 
@@ -49,7 +53,8 @@ Other scripts: `ts` (one tmux session per project/worktree, `prefix f`), `keys` 
 
 ## Key files
 
-- `requirements.txt` — AUR/official packages (one per line, `#` comments)
+- `requirements.txt` — packages for every profile; `requirements-desktop.txt` / `requirements-server.txt` — profile extras (one per line, `#` comments)
+- `homelab/` — `compose.yaml`, `Caddyfile`, `env.example`, `bootstrap-adguard.sh`; `wg-peer <name>` (my-scripts) adds a WireGuard device and prints a QR code. Clients reach only the server (AllowedIPs = 10.13.13.0/24 + LAN_IP/32), so no IP forwarding/NAT is configured
 - `github_requirements.txt` — `owner/repo` entries for GitHub release downloads
 - `go_tools.txt` — Go module paths installed with `go install <module>@latest` (lazyapi, gopls, swag, task)
 - `config/nvim/` — Neovim configuration (managed separately)

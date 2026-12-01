@@ -1,4 +1,5 @@
-# Tools to install — one per line, # for comments
+# Packages for every profile — one per line, # for comments
+# (profile extras: requirements-desktop.txt, requirements-server.txt)
 ripgrep
 fzf
 fd
@@ -8,11 +9,6 @@ lazygit
 bat
 jq
 btop
-plantuml
 tmux
-kitty
-graphviz
-imagemagick
-ttf-jetbrains-mono-nerd
 neovim-nightly-bin
 github-cli

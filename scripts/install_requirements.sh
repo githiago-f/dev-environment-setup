@@ -3,15 +3,17 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-REQ_FILE="$REPO_DIR/requirements.txt"
-
 pkgs=()
-while IFS= read -r line; do
-  line="${line%%#*}"        # strip comments
-  line="${line// /}"        # strip whitespace
-  [ -z "$line" ] && continue
-  pkgs+=("$line")
-done < "$REQ_FILE"
+for req in "$REPO_DIR/requirements.txt" "$REPO_DIR/requirements-$SETUP_PROFILE.txt"; do
+  [ -f "$req" ] || continue
+  while IFS= read -r line; do
+    line="${line%%#*}"        # strip comments
+    line="${line// /}"        # strip whitespace
+    [ -z "$line" ] && continue
+    pkgs+=("$line")
+  done < "$req"
+done
+echo "  profile: $SETUP_PROFILE"
 
 if command -v yay &>/dev/null; then
   PM=(yay)

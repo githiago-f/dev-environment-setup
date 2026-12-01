@@ -13,6 +13,11 @@ mkdir -p "$STATE_DIR"
 
 is_fresh() { [ "$SETUP_FRESH" = 1 ]; }
 
+# desktop (default: workstation / WSL) or server (headless home-lab box); setup.sh
+# remembers the last one in $STATE_DIR/profile so a plain re-run keeps it
+SETUP_PROFILE="${SETUP_PROFILE:-$(cat "$STATE_DIR/profile" 2>/dev/null || echo desktop)}"
+is_server() { [ "$SETUP_PROFILE" = server ]; }
+
 warn() { echo "  Warning: $*" >&2; }
 
 # Flags for pacman/yay -S: skip up-to-date packages unless --fresh.

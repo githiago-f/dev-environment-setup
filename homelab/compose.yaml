@@ -1,0 +1,61 @@
+# Home-lab stack, installed to ~/homelab by scripts/setup_homelab.sh (setup.sh --profile server).
+# Values come from ~/homelab/.env (created once from env.example; never overwritten).
+#
+#   caddy        reverse proxy with HTTPS from its own local CA: https://adguard.<LAB_DOMAIN>
+#   adguardhome  DNS with ad/tracker blocking for the LAN and WireGuard clients
+#   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
+#                through Proton use `network_mode: "service:gluetun"` (example at the end)
+#
+# WireGuard (remote access into the lab) runs on the host, not here: see wg-peer.
+name: homelab
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      LAB_DOMAIN: ${LAB_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/caddy-config:/config
+
+  adguardhome:
+    image: adguard/adguardhome:latest
+    restart: unless-stopped
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      # admin UI for setup_homelab.sh only; people use https://adguard.<LAB_DOMAIN>
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data/adguard/work:/opt/adguardhome/work
+      - ./data/adguard/conf:/opt/adguardhome/conf
+
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    profiles: ["vpn"]
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      VPN_SERVICE_PROVIDER: protonvpn
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${PROTON_WIREGUARD_PRIVATE_KEY}
+      SERVER_COUNTRIES: ${PROTON_SERVER_COUNTRIES:-}
+      FREE_ONLY: ${PROTON_FREE_ONLY:-off}
+      TZ: ${TZ:-UTC}
+
+  # Example: a service whose traffic goes out only through Proton VPN.
+  # egress-check:
+  #   image: curlimages/curl
+  #   profiles: ["vpn"]
+  #   network_mode: "service:gluetun"
+  #   depends_on: [gluetun]
+  #   command: ["sh", "-c", "while true; do curl -s https://ipinfo.io; sleep 3600; done"]

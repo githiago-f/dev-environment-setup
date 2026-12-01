@@ -1,0 +1,10 @@
+# Desktop / WSL workstation (setup.sh --profile desktop, the default)
+kitty
+ttf-jetbrains-mono-nerd
+imagemagick
+plantuml
+graphviz
+# Proton: VPN app (official repos) and Pass desktop app + CLI `pass-cli` (AUR)
+proton-vpn-gtk-app
+proton-pass-bin
+proton-pass-cli-bin
