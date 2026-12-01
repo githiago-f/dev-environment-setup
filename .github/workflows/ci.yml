@@ -21,7 +21,7 @@ jobs:
     name: Lint (bash -n + shellcheck)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Syntax check
         run: |
           for f in setup.sh test_setup.sh test_docker.sh update_local.sh scripts/*.sh tests/*.sh my-scripts/*; do
@@ -36,7 +36,7 @@ jobs:
     name: Unit (test_setup.sh)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: bash test_setup.sh
 
   container-safe:
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: bash test_docker.sh --safe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: setup.sh --full, re-run, then --fresh
         run: bash test_docker.sh
         env:

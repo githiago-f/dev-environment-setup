@@ -12,6 +12,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# run setup.sh against the temp HOME; print its full output only if it fails
+run_setup() {
+  local log="$TEMP_HOME/setup.log"
+  if HOME="$TEMP_HOME" bash "$REPO_DIR/setup.sh" >"$log" 2>&1 </dev/null; then
+    tail -1 "$log"
+  else
+    echo "setup.sh failed:"; cat "$log"; exit 1
+  fi
+}
+
 pass() {
   echo "  PASS: $1"
   PASS=$((PASS + 1))
@@ -24,7 +34,7 @@ fail() {
 # --- test 1: setup.sh adds the block to .bashrc ---
 echo "=== Test 1: setup.sh registers block in .bashrc ==="
 echo "# existing content" > "$RC_FILE"
-HOME="$TEMP_HOME" bash "$REPO_DIR/setup.sh" 2>&1 | tail -1
+run_setup
 
 if ! grep -q '# >>> setup repo >>>' "$RC_FILE"; then
   fail "block marker not found in .bashrc"
@@ -58,7 +68,7 @@ fi
 # --- test 3: idempotent (running again doesn't duplicate) ---
 echo "=== Test 3: setup.sh is idempotent ==="
 BEFORE=$(wc -l < "$RC_FILE")
-HOME="$TEMP_HOME" bash "$REPO_DIR/setup.sh" 2>&1 | tail -1
+run_setup
 AFTER=$(wc -l < "$RC_FILE")
 
 if [ "$BEFORE" -eq "$AFTER" ]; then

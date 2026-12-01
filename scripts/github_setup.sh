@@ -16,6 +16,8 @@ if [ -f "$SSH_KEY" ]; then
   echo "SSH key already exists at $SSH_KEY"
 else
   echo "Generating a new Ed25519 SSH key..."
+  mkdir -p "$(dirname "$SSH_KEY")"
+  chmod 700 "$(dirname "$SSH_KEY")"
   ssh-keygen -t ed25519 -C "$EMAIL" -f "$SSH_KEY" -N ""
 fi
 
