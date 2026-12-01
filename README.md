@@ -1,0 +1,127 @@
+# dev-environment-setup
+
+One script to set up an Arch Linux machine the way I work, and to keep it that way.
+Run it on a new machine to install everything; run it again later to update everything.
+It is safe to re-run any number of times.
+
+Two profiles:
+
+- **desktop** (default): a development workstation, also under WSL. Neovim with
+  tests, debugging and fuzzy search, tmux with project sessions, Go / Node / Java / Zig,
+  Claude Code, Proton VPN and Proton Pass.
+- **server**: a headless home-lab box. DNS ad blocking, HTTPS for lab services,
+  WireGuard to reach it from outside, and optional Proton VPN for outbound traffic.
+
+[![CI](https://github.com/githiago-f/dev-environment-setup/actions/workflows/ci.yml/badge.svg)](https://github.com/githiago-f/dev-environment-setup/actions/workflows/ci.yml)
+
+## Quick start
+
+```sh
+git clone https://github.com/githiago-f/dev-environment-setup.git ~/projects/setup
+cd ~/projects/setup
+
+./setup.sh --full --gh-email you@example.com             # desktop / WSL
+./setup.sh --full --profile server --gh-email you@...     # home-lab box
+```
+
+Open a new terminal afterwards so the shell picks up the changes.
+
+| Flag | What it does |
+|---|---|
+| *(none)* | Safe mode: shell scripts, GitHub SSH key + commit signing, Neovim config. Installs no packages. |
+| `--full` | Everything for the profile: packages (full system upgrade), languages, tools, configs. |
+| `--fresh` | With `--full`: reinstall everything even if it is current. Never deletes your data (Node versions, JDKs, keys). |
+| `--profile desktop\|server` | Choose the profile. It is remembered, so later runs keep it. |
+| `--gh-email <email>` | Your git email. Needed for the GitHub step; without one, no key or signing is set up. |
+
+Requirements: Arch Linux (or WSL running Arch) and a user with `sudo`.
+
+## What a run does
+
+Every step updates what is already there instead of skipping it:
+
+- **Packages**: one `yay -Syu` transaction upgrades the system and AUR packages and
+  installs what is missing (`requirements*.txt`).
+- **Languages** (desktop): Zig, Go, golangci-lint, SDKMAN (Java), nvm with the latest
+  Node LTS.
+- **Tools** (desktop): lazyapi, gopls, swag, task (`go install`), ztask, Claude Code.
+- **GitHub**: creates `~/.ssh/id_ed25519`, uploads it to GitHub as an authentication
+  key and a signing key with `gh`, and turns on signing for every commit and tag, so
+  commits show as *Verified*.
+- **tmux**, **Neovim** and **kitty** configs, plus the scripts in `my-scripts/`.
+- **Home lab** (server): the stack in `homelab/`, see below.
+
+A step that fails (a download that times out, say) does not stop the others. The run
+lists what failed at the end and exits with an error; run it again to retry.
+
+## Working in it
+
+Neovim (leader is `Space`) and tmux (prefix `Ctrl-b`) are set up as one environment.
+
+- **Find**: `<leader>fg` live grep across the project, `<leader>ff` files, select text
+  and `<leader>fg` to search for it.
+- **Tests**: `<leader>Tn` runs the nearest test, `<leader>Tf` the file; pass and fail
+  marks appear in the gutter.
+- **Debug**: `<leader>Db` breakpoint, `F5` start, `F10` / `F11` step; works for Go,
+  Python, JS/TS, Java, Zig and C.
+- **Tasks**: `<leader>or` runs a build / dev-server / watch task in the background;
+  the statusline shows what is running or failed.
+- **Panes**: `Ctrl-h/j/k/l` moves between Neovim splits and tmux panes alike.
+- **Projects**: `prefix f` opens a tmux session per project or git worktree;
+  `op` does the same for the current shell.
+- **Sessions**: tmux saves itself every 10 minutes and restores after a reboot; Neovim
+  reopens the files you had open in each directory.
+
+Every key is listed in a searchable page: `<leader>?` in Neovim or `prefix ?` in tmux.
+
+Shell helpers in `my-scripts/`: `op` (open a project), `ts` (tmux session per project),
+`np` (new project), `gc` (clone and cd), `pm` (run a package.json script), `keys`
+(the key page), `cht` (cheat sheets), `frk` (Maven phases), `wg-peer` (home lab).
+
+## Home lab
+
+`./setup.sh --full --profile server` installs the stack to `~/homelab`:
+
+| Service | What it is for |
+|---|---|
+| AdGuard Home | DNS with ad and tracker blocking for the whole network |
+| Caddy | HTTPS for lab services, from its own certificate authority |
+| WireGuard | Reach the lab from your phone or laptop away from home |
+| gluetun + Proton VPN | Optional: send chosen services' traffic out through Proton VPN |
+
+After the first run:
+
+1. Point your router's DNS (or each device) to the box.
+2. Open `https://adguard.lab.home.arpa` (trust Caddy's root certificate once per device:
+   `~/homelab/data/caddy/caddy/pki/authorities/local/root.crt`).
+3. Remote access: set `WG_ENDPOINT` in `~/homelab/.env` to your public address,
+   forward UDP 51820 on the router, then `wg-peer phone` and scan the QR code.
+4. Proton VPN: paste your WireGuard private key from your Proton account into
+   `~/homelab/.env` (on the free plan also set `PROTON_FREE_ONLY=on`) and re-run setup.
+
+Nothing is exposed to the internet except the WireGuard port, which ignores anyone
+without a key. Settings live in `~/homelab/.env`, created once and never overwritten.
+
+## Tests
+
+| Command | What it checks |
+|---|---|
+| `bash test_setup.sh` | `.bashrc` blocks, shell helpers, idempotency, `--gh-email` |
+| `bash test_docker.sh` | A fresh Arch container: setup run 3 times, then `--fresh`; every tool and config is checked after each run, and re-runs must change nothing. `--safe` for safe mode, `PROFILE=server` for the home lab |
+| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, HTTPS proxy |
+
+CI runs all of them, plus ShellCheck, on every push, on pull requests and weekly.
+
+## Layout
+
+```
+setup.sh                 entry point
+scripts/                 one script per step (lib.sh: shared helpers)
+requirements*.txt        packages: common, desktop, server
+go_tools.txt             go install list
+my-scripts/              shell helpers, copied to ~/.local/bin
+config/nvim/             Neovim config, mirrored to ~/.config/nvim
+homelab/                 compose stack, Caddyfile, env.example, AdGuard bootstrap
+tests/                   container test, checks, home-lab stack test
+AGENTS.md                notes for coding agents working on this repo
+```
