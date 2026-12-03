@@ -12,3 +12,4 @@ btop
 tmux
 neovim-nightly-bin
 github-cli
+rclone

@@ -28,7 +28,7 @@ Open a new terminal afterwards so the shell picks up the changes.
 
 | Flag | What it does |
 |---|---|
-| *(none)* | Safe mode: shell scripts, GitHub SSH key + commit signing, Neovim config. Installs no packages. |
+| *(none)* | Safe mode: shell scripts, GitHub SSH key + commit signing, Neovim config, Claude Code skills. Installs no packages. |
 | `--full` | Everything for the profile: packages (full system upgrade), languages, tools, configs. |
 | `--fresh` | With `--full`: reinstall everything even if it is current. Never deletes your data (Node versions, JDKs, keys). |
 | `--profile desktop\|server` | Choose the profile. It is remembered, so later runs keep it. |
@@ -48,7 +48,7 @@ Every step updates what is already there instead of skipping it:
 - **GitHub**: creates `~/.ssh/id_ed25519`, uploads it to GitHub as an authentication
   key and a signing key with `gh`, and turns on signing for every commit and tag, so
   commits show as *Verified*.
-- **tmux**, **Neovim** and **kitty** configs, plus the scripts in `my-scripts/`.
+- **tmux**, **Neovim** and **kitty** configs, the scripts in `my-scripts/`, and the Claude Code skills in `skills/` (mirrored to `~/.claude/skills`, other skills there are left alone).
 - **Home lab** (server): the stack in `homelab/`, see below.
 
 A step that fails (a download that times out, say) does not stop the others. The run
@@ -133,6 +133,7 @@ requirements*.txt        packages: common, desktop, server
 go_tools.txt             go install list
 my-scripts/              shell helpers, copied to ~/.local/bin
 config/nvim/             Neovim config, mirrored to ~/.config/nvim
+skills/                  generic Claude Code skills (aws-sso-wsl, cloud-backup), mirrored to ~/.claude/skills
 homelab/                 compose stack, Caddyfile, env.example, AdGuard bootstrap
 homelab/labctl/          the admin page (Go)
 tests/                   container test, checks, home-lab stack test

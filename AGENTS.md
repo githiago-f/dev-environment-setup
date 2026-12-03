@@ -32,7 +32,7 @@ Personal Arch Linux bootstrapper with two profiles: `desktop` (default; workstat
 5. `install_tools.sh` — Go tools from `go_tools.txt` (`go install`), ztask (`ztask-bin` built from its release PKGBUILD), Claude Code (native installer)
 6. `github_setup.sh` — SSH key gen, GitHub auth test, Git commit signing (SSH)
 7. `setup_tmux.sh` — tmux config (shared nvim/tmux navigation, session popups, resurrect/continuum cloned into `~/.config/tmux/plugins`, `bind -N` notes on every custom key), kitty `confirm_os_window_close 0`, tmux auto-start in `.bashrc`
-8. `sync_config.sh` — mirrors `config/nvim/` → `~/.config/nvim/` (files not in the repo are moved to `~/.local/state/setup-repo/nvim-removed-<ts>/`)
+8. `sync_config.sh` — mirrors `config/nvim/` → `~/.config/nvim/` (files not in the repo are moved to `~/.local/state/setup-repo/nvim-removed-<ts>/`) and each `skills/<name>/` → `~/.claude/skills/<name>/` the same way (`skill-<name>-removed-<ts>/`); skills that are not in the repo are left alone
 9. `setup_homelab.sh` (server only) — installs `homelab/` to `~/homelab`, creates `.env` once (LAN IP, generated AdGuard password; later runs only append new settings), creates `/etc/wireguard/wg0.conf` once, starts docker + `wg-quick@wg0`, `docker compose pull && up -d` (gluetun only when `PROTON_WIREGUARD_PRIVATE_KEY` is set), then `bootstrap-adguard.sh` (AdGuard HTTP API: wizard, Quad9 DoH upstream, `*.LAB_DOMAIN` rewrite)
 
 ## Constraints
@@ -54,6 +54,7 @@ Other scripts: `ts` (one tmux session per project/worktree, `prefix f`), `keys` 
 
 ## Key files
 
+- `skills/` — generic Claude Code skills (`aws-sso-wsl`: AWS SSO login from WSL; `cloud-backup`: back up files to OneDrive / Google Drive / Proton Drive folders or rclone remotes, targets per machine in `~/.config/cloud-backup/targets.json`). Work-specific skills never go here: this repo is public
 - `requirements.txt` — packages for every profile; `requirements-desktop.txt` / `requirements-server.txt` — profile extras (one per line, `#` comments)
 - `homelab/` — `compose.yaml`, `Caddyfile`, `env.example`, `bootstrap-adguard.sh`; `wg-peer [--remove] <name>` (my-scripts, also copied to `~/homelab` for labctl) manages WireGuard devices. Clients reach only the server (AllowedIPs = 10.13.13.0/24 + LAN_IP/32), so no IP forwarding/NAT is configured
 - `homelab/labctl/` — Go admin page (stdlib + x/crypto/bcrypt; `go test ./...`, also run by its Dockerfile). Listens on 127.0.0.1 with host networking; Caddy (host network too) is the only way in: `private_ranges` + 10.13.13.0/24 only, `forward_auth` to `/auth/check` puts AdGuard behind the same login (AdGuard's own users are removed by the bootstrap; its UI is loopback-only). Password = bcrypt in `~/homelab/admin.hash`, set by `labctl passwd` (stdin) via `lab-passwd` on the box, driven by `lab-rotate` on the desktop (Proton Pass first, then SSH). Rewriting the hash logs every session out. POSTs need a lab `Origin` (CSRF); secrets in `.env` are never rendered

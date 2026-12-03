@@ -27,11 +27,12 @@ check "opener gc defined"                 declare -f gc
 check "opener op defined"                 declare -f op
 check "opener np defined"                 declare -f np
 check "nvim config synced"                test -f ~/.config/nvim/init.lua
+check "skills synced"                    test -f ~/.claude/skills/cloud-backup/SKILL.md -a -f ~/.claude/skills/aws-sso-wsl/SKILL.md
 check "git signing configured"            test "$(git config --global gpg.format)" = ssh
 
 if $FULL; then
   # every profile
-  for bin in yay fzf rg fd gh nvim tmux lazygit jq; do
+  for bin in yay fzf rg fd gh nvim tmux lazygit jq rclone; do
     check "$bin on PATH" command -v "$bin"
   done
   check "'tmux' block exactly once"       one_block "tmux"
