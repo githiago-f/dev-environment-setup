@@ -3,6 +3,7 @@
 #   ~/homelab/data/caddy/caddy/pki/authorities/local/root.crt
 # Only private networks get in (your LAN and WireGuard clients); everything else gets 403.
 # admin.<domain> is labctl (its own login); adguard.<domain> needs the same login.
+# push.<domain> is gopush: no lab login, its API signs every request with device keys.
 {
 	local_certs
 	http_port {$CADDY_HTTP_PORT}
@@ -34,4 +35,10 @@ adguard.{$LAB_DOMAIN} {
 	import private_only
 	import lab_login
 	reverse_proxy 127.0.0.1:{$ADGUARD_PORT}
+}
+
+push.{$LAB_DOMAIN} {
+	import private_only
+	# SSE streams are flushed as they come (Caddy does this for text/event-stream)
+	reverse_proxy 127.0.0.1:{$GOPUSH_PORT}
 }

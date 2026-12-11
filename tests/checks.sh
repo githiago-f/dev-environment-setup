@@ -64,6 +64,8 @@ if $FULL && $SERVER; then
   check "homelab files installed"         test -f ~/homelab/compose.yaml -a -f ~/homelab/Caddyfile -a -x ~/homelab/bootstrap-adguard.sh
   check ".env private, HOMELAB_DIR set"   bash -c '[ "$(stat -c %a ~/homelab/.env)" = 600 ] && grep -qx "HOMELAB_DIR=$HOME/homelab" ~/homelab/.env'
   check "admin page source + tools"       test -f ~/homelab/labctl/Dockerfile -a -x ~/homelab/wg-peer -a -x ~/.local/bin/lab-passwd
+  check "registrar source + key file"     test -f ~/homelab/registrar/Dockerfile -a -f ~/homelab/data/registrar/authorized_keys -a -x ~/.local/bin/lab-register
+  check "LAB_IP detected"                 grep -qE "^LAB_IP=[0-9]" ~/homelab/.env
   check "compose config valid"            bash -c 'cd ~/homelab && sudo docker compose config --quiet'
   check "WireGuard server config (600)"   bash -c '[ "$(sudo stat -c %a /etc/wireguard/wg0.conf)" = 600 ] && sudo grep -q "^Address = 10.13.13.1/24" /etc/wireguard/wg0.conf'
   # a device is added once; later runs must keep it and refuse a duplicate

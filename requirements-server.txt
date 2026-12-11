@@ -6,3 +6,4 @@ docker-buildx
 wireguard-tools
 nftables
 qrencode
+socat

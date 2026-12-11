@@ -76,8 +76,8 @@ Every key is listed in a searchable page: `<leader>?` in Neovim or `prefix ?` in
 
 Shell helpers in `my-scripts/`: `op` (open a project), `ts` (tmux session per project),
 `np` (new project), `gc` (clone and cd), `pm` (run a package.json script), `keys`
-(the key page), `cht` (cheat sheets), `frk` (Maven phases); home lab: `lab-rotate`
-(desktop), `lab-passwd` and `wg-peer` (box).
+(the key page), `cht` (cheat sheets), `frk` (Maven phases); home lab: `lab-rotate`,
+`lab-register` and `lab-pair` (your computers), `lab-passwd` and `wg-peer` (box).
 
 ## Home lab
 
@@ -88,7 +88,9 @@ The box needs no screen: everything is done from an admin page in the browser.
 | Service | What it is for |
 |---|---|
 | Admin page | `https://admin.lab.home.arpa`: service status, restart and logs, WireGuard devices with QR codes, settings |
-| AdGuard Home | DNS with ad and tracker blocking for the whole network (`https://adguard.lab.home.arpa`) |
+| AdGuard Home | DNS with ad and tracker blocking (`https://adguard.lab.home.arpa`), answered only for your registered computers |
+| registrar | Your computers sign in with an ed25519 key (`lab-register`), and AdGuard allows exactly their addresses |
+| gopush | End-to-end encrypted notification relay (`https://push.lab.home.arpa`), built from `~/projects/gopush` when present |
 | Caddy | The front door: HTTPS from its own certificate authority, private networks only |
 | WireGuard | Reach the lab from your phone or laptop away from home |
 | gluetun + Proton VPN | Optional: send chosen services' traffic out through Proton VPN |
@@ -97,6 +99,35 @@ The box needs no screen: everything is done from an admin page in the browser.
 403, and nothing is exposed to the internet except the WireGuard port (which ignores
 anyone without a key). One login covers the admin page and AdGuard.
 
+**Fixed address.** Setup pins the box's current LAN address on its network interface
+(`LAB_STATIC_IP=auto`, or give one; NetworkManager, systemd-networkd or dhcpcd), so it stays
+the same across reboots. Also reserve it on the router so no other device gets it. As a
+safety net, the admin page checks every minute and, if the address still changes, updates
+`LAB_IP` and AdGuard's lab names (`LAB_IP_AUTO=off` to stop that).
+
+**Which computers get DNS.** Each computer runs `lab-register`: it asks the box for a
+one-time challenge, signs it with its ed25519 key (`ssh-keygen -Y sign`) and the box records
+the address the request came from (LAN or WireGuard), never one the computer claims.
+AdGuard then answers only registered computers (plus the box). While none is registered,
+everyone is answered, and a computer that stops checking in is dropped after a week.
+
+```sh
+lab-register init <box>          # once per key: creates it and authorizes it on the box over SSH
+                                 # (no SSH from that computer? copy the key file from one that has it)
+lab-register --install-timer     # registers now-ish and every 10 minutes (systemd user timer)
+lab-register 192.168.0.124       # register right away; later runs remember the box's address
+```
+
+One key may be shared by several computers (copy `~/.config/lab-register/id_ed25519`); each
+registers under its own name (`--name`, default: its hostname). Without systemd (Windows,
+macOS), schedule `lab-register --name <name>` with Task Scheduler / launchd.
+
+**gopush.** Setup builds it from `$GOPUSH_SRC` (default `~/projects/gopush`; set
+`GOPUSH_REPO` to clone it there) and serves the web client and API at
+`https://push.lab.home.arpa` (no lab login: its API signs every request). Data:
+`~/homelab/data/gopush`. Point the CLI at it with `--server https://push.lab.home.arpa`
+(the device must trust Caddy's root certificate).
+
 **Password.** It is never typed into the box. From your desktop, `lab-rotate homelab`
 creates a 32-character password, saves it in Proton Pass ("home lab admin") and applies
 it to the box over SSH, logging every session out. `lab-rotate --install-timer homelab`
@@ -104,7 +135,9 @@ rotates it weekly. Needs `pass-cli login` once on the desktop and an SSH key on 
 
 After the first run:
 
-1. `ssh-copy-id` your desktop's key to the box, then re-run setup: SSH becomes key-only.
+1. First SSH login, no password needed: on the desktop run `lab-pair <user>@<box-ip>` (it
+   waits); the first setup run on the box waits for it (`lab-pair --accept`, 15 min), shows
+   the key's fingerprint and asks you to confirm. Once a key is authorized, SSH is key-only.
 2. From the desktop: `lab-rotate <box>` to set the admin password.
 3. Point your router's DNS (or each device) to the box.
 4. Open `https://admin.lab.home.arpa` (trust Caddy's root certificate once per device:
@@ -120,7 +153,7 @@ After the first run:
 |---|---|
 | `bash test_setup.sh` | `.bashrc` blocks, shell helpers, idempotency, `--gh-email` |
 | `bash test_docker.sh` | A fresh Arch container: setup run 3 times, then `--fresh`; every tool and config is checked after each run, and re-runs must change nothing. `--safe` for safe mode, `PROFILE=server` for the home lab |
-| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, the login in front of admin and AdGuard, WireGuard devices from the page, password rotation logging sessions out |
+| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, computers registering (and unregistered ones refused), the login in front of admin and AdGuard, WireGuard devices from the page, `.env` ownership after edits, password rotation logging sessions out. `GOPUSH_SRC=~/projects/gopush` adds gopush behind Caddy |
 
 CI runs all of them, plus ShellCheck, on every push, on pull requests and weekly.
 
@@ -136,6 +169,7 @@ config/nvim/             Neovim config, mirrored to ~/.config/nvim
 skills/                  generic Claude Code skills (aws-sso-wsl, cloud-backup), mirrored to ~/.claude/skills
 homelab/                 compose stack, Caddyfile, env.example, AdGuard bootstrap
 homelab/labctl/          the admin page (Go)
+homelab/registrar/       computer sign-in for the AdGuard allow-list (Go)
 tests/                   container test, checks, home-lab stack test
 AGENTS.md                notes for coding agents working on this repo
 ```

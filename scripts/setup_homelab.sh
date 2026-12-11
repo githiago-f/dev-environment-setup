@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Home lab (setup.sh --profile server): installs homelab/ to ~/homelab, creates its .env once,
 # sets up the WireGuard server (wg0, peers via `wg-peer`), starts the docker compose stack
-# (Caddy, AdGuard Home, and gluetun -> Proton VPN when a key is set) and configures AdGuard.
+# (Caddy, AdGuard Home, registrar, gopush when its source is found, and gluetun -> Proton
+# VPN when a key is set) and configures AdGuard.
+# gopush source: $GOPUSH_SRC (default ~/projects/gopush); cloned from $GOPUSH_REPO if missing.
 # Every run updates: config files rewritten when changed, images pulled, AdGuard re-checked.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -10,6 +12,7 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$REPO_DIR/homelab"
 DEST="${HOMELAB_DIR:-$HOME/homelab}"
 WG_CONF=/etc/wireguard/wg0.conf
+GOPUSH_SRC="${GOPUSH_SRC:-$HOME/projects/gopush}"
 
 has_systemd() { [ -d /run/systemd/system ]; }
 
@@ -18,14 +21,41 @@ mkdir -p "$DEST"
 write_if_changed "$DEST/compose.yaml" < "$SRC/compose.yaml"
 write_if_changed "$DEST/Caddyfile" < "$SRC/Caddyfile"
 write_if_changed "$DEST/bootstrap-adguard.sh" < "$SRC/bootstrap-adguard.sh"
+write_if_changed "$DEST/pin-lan-ip.sh" < "$SRC/pin-lan-ip.sh"
 write_if_changed "$DEST/wg-peer" < "$REPO_DIR/my-scripts/wg-peer"   # also run by labctl
-chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/wg-peer"
-# labctl (admin page) is built on the box from its source
-rm -rf "$DEST/labctl"
-cp -r "$SRC/labctl" "$DEST/labctl"
+chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/wg-peer"
+# labctl (admin page) and registrar are built on the box from their source
+for svc in labctl registrar; do
+  rm -rf "${DEST:?}/$svc"
+  cp -r "$SRC/$svc" "$DEST/$svc"
+done
+# registrar keys: yours to edit (lab-register authorize), so created by you, not by docker
+mkdir -p "$DEST/data/registrar"
+[ -f "$DEST/data/registrar/authorized_keys" ] || install -m 600 /dev/null "$DEST/data/registrar/authorized_keys"
 
+# gopush: built from its source; a git checkout is copied without ignored files (node_modules,
+# databases), uncommitted changes included
+if [ ! -d "$GOPUSH_SRC" ] && [ -n "${GOPUSH_REPO:-}" ]; then
+  retry 3 git clone --quiet "$GOPUSH_REPO" "$GOPUSH_SRC" || warn "could not clone $GOPUSH_REPO"
+elif [ -d "$GOPUSH_SRC/.git" ] && [ -n "${GOPUSH_REPO:-}" ]; then
+  git -C "$GOPUSH_SRC" pull --ff-only --quiet || warn "gopush: git pull failed, building the checkout as it is"
+fi
+rm -rf "${DEST:?}/gopush"
+if [ -f "$GOPUSH_SRC/Dockerfile" ]; then
+  mkdir -p "$DEST/gopush"
+  if [ -d "$GOPUSH_SRC/.git" ]; then
+    (cd "$GOPUSH_SRC" && git ls-files -z --cached --others --exclude-standard |
+      xargs -0 -r tar -cf - --ignore-failed-read 2>/dev/null) | tar -xif - -C "$DEST/gopush"
+  else
+    cp -r "$GOPUSH_SRC/." "$DEST/gopush/"
+  fi
+  echo "  gopush source copied from $GOPUSH_SRC"
+else
+  echo "  gopush: no source at $GOPUSH_SRC (set GOPUSH_SRC or GOPUSH_REPO to add it)"
+fi
+
+lan_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true)
 if [ ! -f "$DEST/.env" ]; then
-  lan_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true)
   sed -e "s|^LAB_IP=.*|LAB_IP=${lan_ip}|" "$SRC/env.example" > "$DEST/.env"
   chmod 600 "$DEST/.env"
   echo "  Created $DEST/.env (LAB_IP=${lan_ip:-?})"
@@ -47,10 +77,31 @@ else
 fi
 # where the stack lives: compose mounts it at the same path inside labctl
 sed -i "s|^HOMELAB_DIR=.*|HOMELAB_DIR=$DEST|" "$DEST/.env"
+# the LAN address may change between boots (DHCP); labctl also checks it every minute
+current_ip=$(sed -n 's/^LAB_IP=//p' "$DEST/.env")
+if [ -n "$lan_ip" ] && [ "$lan_ip" != "$current_ip" ] && ! grep -qix "LAB_IP_AUTO=off" "$DEST/.env"; then
+  sed -i "s|^LAB_IP=.*|LAB_IP=$lan_ip|" "$DEST/.env"
+  echo "  LAB_IP updated: ${current_ip:-<empty>} -> $lan_ip"
+fi
 set -a
 # shellcheck disable=SC1091
 . "$DEST/.env"
 set +a
+
+# a fixed LAN address: DNS clients, WireGuard configs and the registrar all point at it
+if [ -n "${LAB_STATIC_IP:-}" ] && has_systemd; then
+  echo
+  echo "=== LAN address ==="
+  if bash "$DEST/pin-lan-ip.sh" "$LAB_STATIC_IP"; then
+    if [ "$LAB_STATIC_IP" != auto ] && [ "$LAB_STATIC_IP" != "${LAB_IP:-}" ]; then
+      sed -i "s|^LAB_IP=.*|LAB_IP=$LAB_STATIC_IP|" "$DEST/.env"
+      LAB_IP="$LAB_STATIC_IP"
+    fi
+    echo "  reserve ${LAB_IP} for this box on the router (or keep it outside the DHCP pool)"
+  else
+    warn "LAN address not pinned (LAB_STATIC_IP=$LAB_STATIC_IP); LAB_IP still follows the DHCP lease"
+  fi
+fi
 [ -n "${LAB_IP:-}" ] || warn "LAB_IP is empty in $DEST/.env — set this server's LAN address"
 
 echo
@@ -77,6 +128,12 @@ fi
 
 echo
 echo "=== SSH (the box has no screen) ==="
+# first run at the box's keyboard: wait for the desktop to send its key (lab-pair), so the
+# first login needs no password; LAB_PAIR=0 skips it
+if [ -t 0 ] && [ "${LAB_PAIR:-1}" != 0 ] && [ ! -f "$HOME/.local/state/setup-repo/lab-paired" ]; then
+  bash "$REPO_DIR/my-scripts/lab-pair" --accept "${LAB_PAIR_MINUTES:-15}" ||
+    warn "no desktop paired; later: lab-pair --accept here and lab-pair $(id -un)@${LAB_IP:-<box>} on the desktop"
+fi
 # key-only login, but only once a key is authorized: never lock out a headless box
 if [ -s "$HOME/.ssh/authorized_keys" ]; then
   printf '%s\n' "# managed by setup_homelab.sh" "PasswordAuthentication no" \
@@ -123,6 +180,10 @@ if [ -n "${PROTON_WIREGUARD_PRIVATE_KEY:-}" ]; then
 else
   echo "  Proton VPN off (set PROTON_WIREGUARD_PRIVATE_KEY in $DEST/.env to enable)"
 fi
+if [ -f "$DEST/gopush/Dockerfile" ]; then
+  profiles+=(--profile gopush)
+  echo "  gopush enabled"
+fi
 retry 3 "${DOCKER[@]}" compose "${profiles[@]}" pull --quiet --ignore-buildable
 "${DOCKER[@]}" compose "${profiles[@]}" build --pull --quiet
 "${DOCKER[@]}" compose "${profiles[@]}" up -d --remove-orphans
@@ -136,12 +197,19 @@ if [ -s "$DEST/admin.hash" ]; then
 else
   admin_note="no password yet: from your desktop run  lab-rotate $(hostname)"
 fi
+if [ -s "$DEST/data/registrar/authorized_keys" ]; then
+  dns_note="AdGuard answers only computers registered with lab-register"
+else
+  dns_note="no computer key yet: on each computer run  lab-register init $(uname -n)"
+fi
 cat <<EOF
 
 === Home lab ready ===
   https://admin.${LAB_DOMAIN}      admin page: status, WireGuard devices, settings
                                    ${admin_note}
   https://adguard.${LAB_DOMAIN}    AdGuard Home (same login)
+  https://push.${LAB_DOMAIN}       gopush, when its source was found (web client; API under /api)
+  DNS allow-list: ${dns_note}
   Only private networks (LAN + WireGuard) can open them; nothing is exposed to the internet.
   DNS for the network: point your router's DNS (or each device) to ${LAB_IP:-<LAB_IP>}
   HTTPS: trust $DEST/data/caddy/caddy/pki/authorities/local/root.crt once per device

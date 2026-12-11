@@ -5,6 +5,9 @@
 #                only (LAN + WireGuard); admin and AdGuard need the labctl login
 #   labctl       admin page on loopback: status/restart/logs, WireGuard devices, settings
 #   adguardhome  DNS with ad/tracker blocking; its web UI is on loopback, behind Caddy
+#   registrar    your computers sign in here (lab-register); AdGuard answers only their DNS
+#   gopush       encrypted notification relay (profile "gopush", built from its source when
+#                setup finds it), https://push.<domain>
 #   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
 #                through Proton use `network_mode: "service:gluetun"` (example at the end)
 #
@@ -23,6 +26,7 @@ services:
       CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-443}
       LABCTL_PORT: ${LABCTL_PORT:-8090}
       ADGUARD_PORT: ${ADGUARD_PORT:-3000}
+      GOPUSH_PORT: ${GOPUSH_PORT:-8088}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data
@@ -57,6 +61,35 @@ services:
     volumes:
       - ./data/adguard/work:/opt/adguardhome/work
       - ./data/adguard/conf:/opt/adguardhome/conf
+
+  registrar:
+    build: ./registrar
+    image: homelab-registrar
+    restart: unless-stopped
+    # host network: sees each computer's real address (LAN or WireGuard); it accepts only
+    # private addresses and signed, single-use challenges
+    network_mode: host
+    environment:
+      LISTEN: 0.0.0.0:${REGISTRAR_PORT:-8095}
+      ADGUARD_URL: http://127.0.0.1:${ADGUARD_PORT:-3000}
+      CLIENT_TTL: ${REGISTRAR_CLIENT_TTL:-168h}
+      ALWAYS_ALLOW: ${ADGUARD_ALWAYS_ALLOW:-127.0.0.1,::1}
+    volumes:
+      - ./data/registrar:/data   # authorized_keys (yours to edit) + clients.json
+
+  gopush:
+    build: ./gopush
+    image: homelab-gopush
+    profiles: ["gopush"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GOPUSH_PORT:-8088}:8080"   # Caddy publishes it as push.<domain>
+    volumes:
+      - ./data/gopush:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   gluetun:
     image: qmcgaw/gluetun:latest
