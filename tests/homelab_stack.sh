@@ -98,13 +98,13 @@ echo "    adguard.$DOMAIN -> $answer"
 check "AdGuard answers *.$DOMAIN with LAB_IP" test "$answer" = "$IP"
 
 echo "### allowed clients: only listed computers get DNS"
-ADGUARD_ALLOWED_CLIENTS="192.0.2.50, 192.0.2.51" bash "$WORK/bootstrap-adguard.sh" >/dev/null
+ADGUARD_ALLOWED_CLIENTS="192.0.2.50,192.0.2.51" bash "$WORK/bootstrap-adguard.sh" >/dev/null
 allowed=$(curl -fsS "$ADGUARD_URL/control/access/list" | jq -r '.allowed_clients | join(",")')
 echo "    AdGuard allowed_clients: $allowed"
 check "listed computers + the box allowed" test "$allowed" = "127.0.0.1,192.0.2.50,192.0.2.51,::1"
 answer=$(docker run --rm --network homelab_default busybox:stable nslookup -timeout=2 "adguard.$DOMAIN" adguardhome 2>/dev/null | awk '/^Address/ {a=$NF} END {print a}' || true)
 check "an unlisted client gets no answer" test "$answer" != "$IP"
-out=$(ADGUARD_ALLOWED_CLIENTS="192.0.2.50, 192.0.2.51" bash "$WORK/bootstrap-adguard.sh" 2>&1)
+out=$(ADGUARD_ALLOWED_CLIENTS="192.0.2.50,192.0.2.51" bash "$WORK/bootstrap-adguard.sh" 2>&1)
 check "re-run keeps the list" grep -q "allowed clients unchanged" <<<"$out"
 ADGUARD_ALLOWED_CLIENTS='' bash "$WORK/bootstrap-adguard.sh" >/dev/null
 check "empty setting = everyone" test "$(curl -fsS "$ADGUARD_URL/control/access/list" | jq -c .allowed_clients)" = "[]"

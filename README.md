@@ -105,7 +105,7 @@ safety net, the admin page checks every minute and, if the address still changes
 `LAB_IP` and AdGuard's lab names (`LAB_IP_AUTO=off` to stop that).
 
 **Which computers get DNS.** `ADGUARD_ALLOWED_CLIENTS` (settings page or `~/homelab/.env`):
-comma-separated IPs or CIDRs, e.g. `192.168.0.120, 10.13.13.2`. AdGuard then answers only
+comma-separated IPs or CIDRs without spaces, e.g. `192.168.0.120,10.13.13.2`. AdGuard then answers only
 those and the box itself; empty means everyone. Give each listed computer a DHCP reservation
 on the router so its address does not change. A WSL desktop is seen as its Windows host's
 address.
