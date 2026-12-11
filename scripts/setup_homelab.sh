@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Home lab (setup.sh --profile server): installs homelab/ to ~/homelab, creates its .env once,
 # sets up the WireGuard server (wg0, peers via `wg-peer`), starts the docker compose stack
-# (Caddy, AdGuard Home, registrar, gopush when its source is found, and gluetun -> Proton
+# (Caddy, AdGuard Home, gopush when its source is found, and gluetun -> Proton
 # VPN when a key is set) and configures AdGuard.
 # gopush source: $GOPUSH_SRC (default ~/projects/gopush); cloned from $GOPUSH_REPO if missing.
 # Every run updates: config files rewritten when changed, images pulled, AdGuard re-checked.
@@ -24,19 +24,9 @@ write_if_changed "$DEST/bootstrap-adguard.sh" < "$SRC/bootstrap-adguard.sh"
 write_if_changed "$DEST/pin-lan-ip.sh" < "$SRC/pin-lan-ip.sh"
 write_if_changed "$DEST/wg-peer" < "$REPO_DIR/my-scripts/wg-peer"   # also run by labctl
 chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/wg-peer"
-# labctl (admin page) and registrar are built on the box from their source
-for svc in labctl registrar; do
-  rm -rf "${DEST:?}/$svc"
-  cp -r "$SRC/$svc" "$DEST/$svc"
-done
-# registrar keys: yours to edit (lab-register authorize), so created by you, not by docker
-# (data/ itself is usually root's: docker created it for the other services)
-if [ ! -w "$DEST/data/registrar" ]; then
-  mkdir -p "$DEST/data/registrar" 2>/dev/null ||
-    sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 "$DEST/data/registrar"
-  [ -w "$DEST/data/registrar" ] || sudo chown "$(id -u):$(id -g)" "$DEST/data/registrar"
-fi
-[ -f "$DEST/data/registrar/authorized_keys" ] || install -m 600 /dev/null "$DEST/data/registrar/authorized_keys"
+# labctl (admin page) is built on the box from its source
+rm -rf "$DEST/labctl" "$DEST/registrar"   # registrar: removed service, drop its old copy
+cp -r "$SRC/labctl" "$DEST/labctl"
 
 # gopush: built from its source; a git checkout is copied without ignored files (node_modules,
 # databases), uncommitted changes included
@@ -93,7 +83,7 @@ set -a
 . "$DEST/.env"
 set +a
 
-# a fixed LAN address: DNS clients, WireGuard configs and the registrar all point at it
+# a fixed LAN address: DNS clients and WireGuard configs point at it
 if [ -n "${LAB_STATIC_IP:-}" ] && has_systemd; then
   echo
   echo "=== LAN address ==="
@@ -202,10 +192,10 @@ if [ -s "$DEST/admin.hash" ]; then
 else
   admin_note="no password yet: from your desktop run  lab-rotate $(hostname)"
 fi
-if [ -s "$DEST/data/registrar/authorized_keys" ]; then
-  dns_note="AdGuard answers only computers registered with lab-register"
+if [ -n "${ADGUARD_ALLOWED_CLIENTS:-}" ]; then
+  dns_note="AdGuard answers only ${ADGUARD_ALLOWED_CLIENTS} (and this box)"
 else
-  dns_note="no computer key yet: on each computer run  lab-register init $(uname -n)"
+  dns_note="everyone (set ADGUARD_ALLOWED_CLIENTS to your computers' IPs)"
 fi
 cat <<EOF
 

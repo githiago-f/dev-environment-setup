@@ -3,9 +3,10 @@
 #   - first run: finishes the setup wizard (web UI on :3000, DNS on :53)
 #   - removes AdGuard's own users: its UI listens only on loopback and Caddy puts it
 #     behind the labctl login, so one password (rotated from the desktop) covers both
-#   - every run: privacy-focused DNS upstream (Quad9, DNS-over-HTTPS) and the
-#     *.LAB_DOMAIN -> LAB_IP rewrites, added only when missing
-# env: ADGUARD_URL (http://127.0.0.1:3000), LAB_DOMAIN, LAB_IP, HOMELAB_DIR,
+#   - every run: privacy-focused DNS upstream (Quad9, DNS-over-HTTPS), the
+#     *.LAB_DOMAIN -> LAB_IP rewrites, added only when missing, and the allowed clients
+#     (ADGUARD_ALLOWED_CLIENTS + the box; empty = everyone), other access settings kept
+# env: ADGUARD_URL (http://127.0.0.1:3000), LAB_DOMAIN, LAB_IP, HOMELAB_DIR, ADGUARD_ALLOWED_CLIENTS,
 #      DOCKER (docker command, e.g. "sudo docker"; default docker)
 set -euo pipefail
 
@@ -73,3 +74,15 @@ for domain in "$LAB_DOMAIN" "*.$LAB_DOMAIN"; do
   api POST /control/rewrite/add "$(jq -n --arg d "$domain" --arg a "$LAB_IP" '{domain: $d, answer: $a}')" >/dev/null
   echo "  rewrite $domain -> $LAB_IP added"
 done
+
+# who gets DNS answers: your computers plus the box itself; an empty list means everyone
+allowed=$(jq -cn --arg list "${ADGUARD_ALLOWED_CLIENTS:-}" '
+  ($list | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))) as $l
+  | if ($l | length) == 0 then [] else ($l + ["127.0.0.1", "::1"] | unique) end')
+access=$(api GET /control/access/list)
+if [ "$(jq -c '.allowed_clients // [] | sort' <<<"$access")" = "$(jq -c 'sort' <<<"$allowed")" ]; then
+  echo "  allowed clients unchanged: $(jq -r 'if length == 0 then "everyone" else join(", ") end' <<<"$allowed")"
+else
+  api POST /control/access/set "$(jq -c --argjson a "$allowed" '.allowed_clients = $a' <<<"$access")" >/dev/null
+  echo "  allowed clients: $(jq -r 'if length == 0 then "everyone" else join(", ") end' <<<"$allowed")"
+fi

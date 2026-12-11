@@ -76,8 +76,8 @@ Every key is listed in a searchable page: `<leader>?` in Neovim or `prefix ?` in
 
 Shell helpers in `my-scripts/`: `op` (open a project), `ts` (tmux session per project),
 `np` (new project), `gc` (clone and cd), `pm` (run a package.json script), `keys`
-(the key page), `cht` (cheat sheets), `frk` (Maven phases); home lab: `lab-rotate`,
-`lab-register` and `lab-pair` (your computers), `lab-passwd` and `wg-peer` (box).
+(the key page), `cht` (cheat sheets), `frk` (Maven phases); home lab: `lab-rotate`
+and `lab-pair` (your computers), `lab-passwd` and `wg-peer` (box).
 
 ## Home lab
 
@@ -88,8 +88,7 @@ The box needs no screen: everything is done from an admin page in the browser.
 | Service | What it is for |
 |---|---|
 | Admin page | `https://admin.lab.home.arpa`: service status, restart and logs, WireGuard devices with QR codes, settings |
-| AdGuard Home | DNS with ad and tracker blocking (`https://adguard.lab.home.arpa`), answered only for your registered computers |
-| registrar | Your computers sign in with an ed25519 key (`lab-register`), and AdGuard allows exactly their addresses |
+| AdGuard Home | DNS with ad and tracker blocking (`https://adguard.lab.home.arpa`), optionally only for your computers |
 | gopush | End-to-end encrypted notification relay (`https://push.lab.home.arpa`), built from `~/projects/gopush` when present |
 | Caddy | The front door: HTTPS from its own certificate authority, private networks only |
 | WireGuard | Reach the lab from your phone or laptop away from home |
@@ -105,22 +104,11 @@ the same across reboots. Also reserve it on the router so no other device gets i
 safety net, the admin page checks every minute and, if the address still changes, updates
 `LAB_IP` and AdGuard's lab names (`LAB_IP_AUTO=off` to stop that).
 
-**Which computers get DNS.** Each computer runs `lab-register`: it asks the box for a
-one-time challenge, signs it with its ed25519 key (`ssh-keygen -Y sign`) and the box records
-the address the request came from (LAN or WireGuard), never one the computer claims.
-AdGuard then answers only registered computers (plus the box). While none is registered,
-everyone is answered, and a computer that stops checking in is dropped after a week.
-
-```sh
-lab-register init <box>          # once per key: creates it and authorizes it on the box over SSH
-                                 # (no SSH from that computer? copy the key file from one that has it)
-lab-register --install-timer     # registers now-ish and every 10 minutes (systemd user timer)
-lab-register 192.168.0.124       # register right away; later runs remember the box's address
-```
-
-One key may be shared by several computers (copy `~/.config/lab-register/id_ed25519`); each
-registers under its own name (`--name`, default: its hostname). Without systemd (Windows,
-macOS), schedule `lab-register --name <name>` with Task Scheduler / launchd.
+**Which computers get DNS.** `ADGUARD_ALLOWED_CLIENTS` (settings page or `~/homelab/.env`):
+comma-separated IPs or CIDRs, e.g. `192.168.0.120, 10.13.13.2`. AdGuard then answers only
+those and the box itself; empty means everyone. Give each listed computer a DHCP reservation
+on the router so its address does not change. A WSL desktop is seen as its Windows host's
+address.
 
 **gopush.** Setup builds it from `$GOPUSH_SRC` (default `~/projects/gopush`; set
 `GOPUSH_REPO` to clone it there) and serves the web client and API at
@@ -153,7 +141,7 @@ After the first run:
 |---|---|
 | `bash test_setup.sh` | `.bashrc` blocks, shell helpers, idempotency, `--gh-email` |
 | `bash test_docker.sh` | A fresh Arch container: setup run 3 times, then `--fresh`; every tool and config is checked after each run, and re-runs must change nothing. `--safe` for safe mode, `PROFILE=server` for the home lab |
-| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, computers registering (and unregistered ones refused), the login in front of admin and AdGuard, WireGuard devices from the page, `.env` ownership after edits, password rotation logging sessions out. `GOPUSH_SRC=~/projects/gopush` adds gopush behind Caddy |
+| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, the allowed-clients list (unlisted clients refused), the login in front of admin and AdGuard, WireGuard devices from the page, `.env` ownership after edits, password rotation logging sessions out. `GOPUSH_SRC=~/projects/gopush` adds gopush behind Caddy |
 
 CI runs all of them, plus ShellCheck, on every push, on pull requests and weekly.
 
@@ -169,7 +157,6 @@ config/nvim/             Neovim config, mirrored to ~/.config/nvim
 skills/                  generic Claude Code skills (aws-sso-wsl, cloud-backup), mirrored to ~/.claude/skills
 homelab/                 compose stack, Caddyfile, env.example, AdGuard bootstrap
 homelab/labctl/          the admin page (Go)
-homelab/registrar/       computer sign-in for the AdGuard allow-list (Go)
 tests/                   container test, checks, home-lab stack test
 AGENTS.md                notes for coding agents working on this repo
 ```

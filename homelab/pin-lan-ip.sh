@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pins the box's LAN address so it never changes (DNS clients, WireGuard configs and the
-# registrar all point at it). Run by setup_homelab.sh when LAB_STATIC_IP is set:
+# Pins the box's LAN address so it never changes (DNS clients and WireGuard configs
+# point at it). Run by setup_homelab.sh when LAB_STATIC_IP is set:
 #   LAB_STATIC_IP=auto          keep the address the box has now (its current DHCP lease)
 #   LAB_STATIC_IP=192.168.0.50  use this one (same subnet)
 # Prefix and gateway are copied from the live default route, DNS is the gateway plus Quad9;

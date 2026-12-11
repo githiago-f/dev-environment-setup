@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the real home-lab stack (homelab/) in an isolated compose project on spare ports and
 # checks it end to end: AdGuard bootstrap (twice: idempotent, its own login removed), DNS
-# rewrites, computers registering with the registrar (lab-register) to get DNS, the labctl login in front of admin + AdGuard, WireGuard devices from the admin
+# rewrites, the allowed-clients list, the labctl login in front of admin + AdGuard, WireGuard devices from the admin
 # page, and password rotation logging sessions out. Needs docker.
 #   bash tests/homelab_stack.sh        (KEEP=1 leaves the stack running)
 #   GOPUSH_SRC=~/projects/gopush bash tests/homelab_stack.sh   also builds and checks gopush
@@ -19,9 +19,9 @@ rd() { compose exec -T labctl cat "$1" 2>/dev/null || true; }   # files root wri
 
 cleanup() {
   if [ -z "${KEEP:-}" ]; then
-    compose down -v --remove-orphans >/dev/null 2>&1 || true
+    compose --profile gopush down -v --remove-orphans >/dev/null 2>&1 || true
     # data/ and wg/ are written by the containers as root
-    docker run --rm -v "$WORK":/w busybox:stable rm -rf /w/data /w/wg /w/wireguard /w/client-config >/dev/null 2>&1 || true
+    docker run --rm -v "$WORK":/w busybox:stable rm -rf /w/data /w/wg /w/wireguard >/dev/null 2>&1 || true
     rm -rf "$WORK"
   else
     echo "kept: $WORK"
@@ -41,8 +41,7 @@ fi
 
 cp -r "$REPO_DIR/homelab/." "$WORK/"
 cp "$REPO_DIR/my-scripts/wg-peer" "$WORK/wg-peer"
-mkdir -p "$WORK/wg" "$WORK/data/registrar"
-touch "$WORK/data/registrar/authorized_keys"
+mkdir -p "$WORK/wg"
 cat > "$WORK/.env" <<EOF
 LAB_DOMAIN=$DOMAIN
 LAB_IP=$IP
@@ -57,7 +56,6 @@ CADDY_HTTP_PORT=18080
 CADDY_HTTPS_PORT=$HTTPS
 LABCTL_PORT=18090
 ADGUARD_PORT=13000
-REGISTRAR_PORT=18095
 GOPUSH_PORT=18088
 EOF
 # AdGuard DNS on a spare port (the real stack uses 53)
@@ -99,39 +97,18 @@ answer=$(docker run --rm --network homelab_default busybox:stable nslookup "adgu
 echo "    adguard.$DOMAIN -> $answer"
 check "AdGuard answers *.$DOMAIN with LAB_IP" test "$answer" = "$IP"
 
-echo "### registrar: only registered computers get DNS"
-# a computer on the LAN: lab-register in a container on the host network, where the
-# registrar listens (as root: ssh-keygen needs a passwd entry)
-docker build -q -t homelab-test-client - >/dev/null <<'DOCKERFILE'
-FROM alpine:3
-RUN apk add --no-cache bash curl openssh-keygen
-DOCKERFILE
-lr() {
-  docker run --rm --network host -e XDG_CONFIG_HOME=/w/client-config -e HOMELAB_DIR=/w \
-    -v "$WORK":/w -v "$REPO_DIR/my-scripts/lab-register":/usr/local/bin/lab-register:ro \
-    homelab-test-client lab-register "$@"
-}
-for _ in $(seq 1 30); do
-  docker run --rm --network host homelab-test-client curl -fs -o /dev/null http://127.0.0.1:18095/healthz && break
-  sleep 1
-done
-lr init >/dev/null
-out=$(lr --name ci-desktop 127.0.0.1:18095 2>&1) || true
-echo "    unauthorized: $out"
-check "unauthorized key refused" grep -q "not authorized" <<<"$out"
-lr authorize "$(rd "$WORK/client-config/lab-register/id_ed25519.pub")" >/dev/null
-out=$(lr --name ci-desktop 127.0.0.1:18095 2>&1) || true
-echo "    $out"
-check "authorized computer registers" grep -q "registered ci-desktop as 127.0.0.1" <<<"$out"
+echo "### allowed clients: only listed computers get DNS"
+ADGUARD_ALLOWED_CLIENTS="192.0.2.50, 192.0.2.51" bash "$WORK/bootstrap-adguard.sh" >/dev/null
 allowed=$(curl -fsS "$ADGUARD_URL/control/access/list" | jq -r '.allowed_clients | join(",")')
 echo "    AdGuard allowed_clients: $allowed"
-check "AdGuard allows the registered computer" grep -q "127.0.0.1" <<<"$allowed"
-check "registration saved" grep -q '"ci-desktop"' <<<"$(rd "$WORK/data/registrar/clients.json")"
+check "listed computers + the box allowed" test "$allowed" = "127.0.0.1,192.0.2.50,192.0.2.51,::1"
 answer=$(docker run --rm --network homelab_default busybox:stable nslookup -timeout=2 "adguard.$DOMAIN" adguardhome 2>/dev/null | awk '/^Address/ {a=$NF} END {print a}' || true)
-check "an unregistered client gets no answer" test "$answer" != "$IP"
-# reopen DNS for the rest of the test (empty list = everyone)
-curl -fsS "$ADGUARD_URL/control/access/list" | jq -c '.allowed_clients = []' |
-  curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$ADGUARD_URL/control/access/set" >/dev/null
+check "an unlisted client gets no answer" test "$answer" != "$IP"
+out=$(ADGUARD_ALLOWED_CLIENTS="192.0.2.50, 192.0.2.51" bash "$WORK/bootstrap-adguard.sh" 2>&1)
+check "re-run keeps the list" grep -q "allowed clients unchanged" <<<"$out"
+ADGUARD_ALLOWED_CLIENTS='' bash "$WORK/bootstrap-adguard.sh" >/dev/null
+check "empty setting = everyone" test "$(curl -fsS "$ADGUARD_URL/control/access/list" | jq -c .allowed_clients)" = "[]"
+check "blocked hosts kept" test "$(curl -fsS "$ADGUARD_URL/control/access/list" | jq '.blocked_hosts | length')" -gt 0
 
 # curl from the host network namespace, where Caddy listens
 JAR=/w/jar
@@ -158,7 +135,7 @@ check "cross-site login refused (403)" test "$(hc -o /dev/null -w '%{http_code}'
 code=$(hc -o /dev/null -w '%{http_code}' "${ORIGIN[@]}" --data-urlencode "password=$PW1" "$ADMIN/login")
 check "login with the password" test "$code" = 303
 status_page=$(hc "$ADMIN/")
-check "status page lists the services" bash -c 'grep -q caddy <<<"$1" && grep -q adguardhome <<<"$1" && grep -q labctl <<<"$1" && grep -q registrar <<<"$1"' _ "$status_page"
+check "status page lists the services" bash -c 'grep -q caddy <<<"$1" && grep -q adguardhome <<<"$1" && grep -q labctl <<<"$1"'  _ "$status_page"
 check "AdGuard opens with the lab login" test "$(hc -o /dev/null -w '%{http_code}' "https://adguard.$DOMAIN:$HTTPS/")" = 200
 
 if [ -n "${GOPUSH_SRC:-}" ]; then

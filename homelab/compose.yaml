@@ -5,7 +5,6 @@
 #                only (LAN + WireGuard); admin and AdGuard need the labctl login
 #   labctl       admin page on loopback: status/restart/logs, WireGuard devices, settings
 #   adguardhome  DNS with ad/tracker blocking; its web UI is on loopback, behind Caddy
-#   registrar    your computers sign in here (lab-register); AdGuard answers only their DNS
 #   gopush       encrypted notification relay (profile "gopush", built from its source when
 #                setup finds it), https://push.<domain>
 #   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
@@ -61,21 +60,6 @@ services:
     volumes:
       - ./data/adguard/work:/opt/adguardhome/work
       - ./data/adguard/conf:/opt/adguardhome/conf
-
-  registrar:
-    build: ./registrar
-    image: homelab-registrar
-    restart: unless-stopped
-    # host network: sees each computer's real address (LAN or WireGuard); it accepts only
-    # private addresses and signed, single-use challenges
-    network_mode: host
-    environment:
-      LISTEN: 0.0.0.0:${REGISTRAR_PORT:-8095}
-      ADGUARD_URL: http://127.0.0.1:${ADGUARD_PORT:-3000}
-      CLIENT_TTL: ${REGISTRAR_CLIENT_TTL:-168h}
-      ALWAYS_ALLOW: ${ADGUARD_ALWAYS_ALLOW:-127.0.0.1,::1}
-    volumes:
-      - ./data/registrar:/data   # authorized_keys (yours to edit) + clients.json
 
   gopush:
     build: ./gopush
