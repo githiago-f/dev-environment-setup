@@ -89,7 +89,7 @@ The box needs no screen: everything is done from an admin page in the browser.
 |---|---|
 | Admin page | `https://admin.lab.home.arpa`: service status, restart and logs, WireGuard devices with QR codes, settings |
 | AdGuard Home | DNS with ad and tracker blocking (`https://adguard.lab.home.arpa`), optionally only for your computers |
-| gopush | End-to-end encrypted notification relay (`https://push.lab.home.arpa`), built from `~/projects/gopush` when present |
+| gopush | End-to-end encrypted notifications between your devices, installable on phones with push notifications (`https://<LAB_IP>`, also `https://push.lab.home.arpa`), built from `~/projects/gopush` when present |
 | Caddy | The front door: HTTPS from its own certificate authority, private networks only |
 | WireGuard | Reach the lab from your phone or laptop away from home |
 | gluetun + Proton VPN | Optional: send chosen services' traffic out through Proton VPN |
@@ -105,16 +105,31 @@ safety net, the admin page checks every minute and, if the address still changes
 `LAB_IP` and AdGuard's lab names (`LAB_IP_AUTO=off` to stop that).
 
 **Which computers get DNS.** `ADGUARD_ALLOWED_CLIENTS` (settings page or `~/homelab/.env`):
-comma-separated IPs or CIDRs without spaces, e.g. `192.168.0.120,10.13.13.2`. AdGuard then answers only
+comma-separated IPs or CIDRs without spaces, e.g. `192.168.0.0/24,10.13.13.0/24` (the whole LAN
+and WireGuard) or `192.168.0.120,10.13.13.2`. AdGuard then answers only
 those and the box itself; empty means everyone. Give each listed computer a DHCP reservation
 on the router so its address does not change. A WSL desktop is seen as its Windows host's
 address.
 
 **gopush.** Setup builds it from `$GOPUSH_SRC` (default `~/projects/gopush`; set
-`GOPUSH_REPO` to clone it there) and serves the web client and API at
-`https://push.lab.home.arpa` (no lab login: its API signs every request). Data:
-`~/homelab/data/gopush`. Point the CLI at it with `--server https://push.lab.home.arpa`
-(the device must trust Caddy's root certificate).
+`GOPUSH_REPO` to clone it there) and serves the web app and API at `https://<LAB_IP>` (no
+lab DNS needed, which is what phones use) and `https://push.lab.home.arpa`, with no lab
+login: its API signs every request. Data: `~/homelab/data/gopush`.
+
+Its certificates come from a separate CA (`homelab/push-ca.sh`, in `~/homelab/push-ca`),
+not Caddy's: the root and the intermediate are name-constrained to `home.arpa` names and
+private IP addresses, and the root key is destroyed after signing, so trusting it on a phone
+can never let it vouch for another site. To install the app on a phone:
+
+1. Open `http://<LAB_IP>/lab-push-ca.crt` and install it as a CA certificate (Android:
+   Settings > Security > Encryption & credentials > Install a certificate > CA certificate;
+   iPhone: install the downloaded profile, then Settings > General > About > Certificate
+   Trust Settings). Check that its SHA-256 fingerprint is the one setup printed.
+2. Open `https://<LAB_IP>`, add it to the home screen, open it from there, join a topic
+   with an invite link and press "Turn on notifications".
+
+The CLI: `SSL_CERT_FILE=~/homelab/push-ca/public/root.crt gopush --server https://<LAB_IP> …`
+(any copy of `root.crt`).
 
 **Password.** It is never typed into the box. From your desktop, `lab-rotate homelab`
 creates a 32-character password, saves it in Proton Pass ("home lab admin") and applies

@@ -5,8 +5,10 @@
 #                only (LAN + WireGuard); admin and AdGuard need the labctl login
 #   labctl       admin page on loopback: status/restart/logs, WireGuard devices, settings
 #   adguardhome  DNS with ad/tracker blocking; its web UI is on loopback, behind Caddy
-#   gopush       encrypted notification relay (profile "gopush", built from its source when
-#                setup finds it), https://push.<domain>
+#   gopush       encrypted notification relay and installable web app with Web Push
+#                (profile "gopush", built from its source when setup finds it),
+#                https://<LAB_IP> and https://push.<domain>; needs outbound HTTPS to the
+#                browsers' push services (Google, Apple, Mozilla, Microsoft)
 #   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
 #                through Proton use `network_mode: "service:gluetun"` (example at the end)
 #
@@ -26,8 +28,11 @@ services:
       LABCTL_PORT: ${LABCTL_PORT:-8090}
       ADGUARD_PORT: ${ADGUARD_PORT:-3000}
       GOPUSH_PORT: ${GOPUSH_PORT:-8088}
+      LAB_IP: ${LAB_IP:?LAB_IP must be set in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./push-ca:/push-ca:ro                   # gopush's name-constrained CA (push-ca.sh)
+      - ./push-ca/public:/push-ca-public:ro     # served over HTTP: the root certificate only
       - ./data/caddy:/data
       - ./data/caddy-config:/config
 

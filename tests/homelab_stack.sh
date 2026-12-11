@@ -2,7 +2,7 @@
 # Runs the real home-lab stack (homelab/) in an isolated compose project on spare ports and
 # checks it end to end: AdGuard bootstrap (twice: idempotent, its own login removed), DNS
 # rewrites, the allowed-clients list, the labctl login in front of admin + AdGuard, WireGuard devices from the admin
-# page, and password rotation logging sessions out. Needs docker.
+# page, password rotation logging sessions out, the gopush CA and its root download. Needs docker.
 #   bash tests/homelab_stack.sh        (KEEP=1 leaves the stack running)
 #   GOPUSH_SRC=~/projects/gopush bash tests/homelab_stack.sh   also builds and checks gopush
 set -euo pipefail
@@ -41,6 +41,7 @@ fi
 
 cp -r "$REPO_DIR/homelab/." "$WORK/"
 cp "$REPO_DIR/my-scripts/wg-peer" "$WORK/wg-peer"
+bash "$WORK/push-ca.sh" "$WORK" "$DOMAIN" >/dev/null   # Caddy needs gopush's CA to start
 mkdir -p "$WORK/wg"
 cat > "$WORK/.env" <<EOF
 LAB_DOMAIN=$DOMAIN
@@ -144,7 +145,15 @@ if [ -n "${GOPUSH_SRC:-}" ]; then
   for _ in $(seq 1 30); do [ "$(hp -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/")" = 200 ] && break; sleep 1; done
   check "gopush web client at push.$DOMAIN" grep -q "<html" <<<"$(hp "https://push.$DOMAIN:$HTTPS/")"
   check "gopush API answers (unsigned SSE refused)" test "$(hp -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/api/topics/x/events")" = 401
+  check "gopush Web Push key published" grep -q public_key <<<"$(hp "https://push.$DOMAIN:$HTTPS/api/push/vapid-public-key")"
+  check "push.$DOMAIN chains to the name-constrained push CA" test "$(docker run --rm --network host -v "$WORK/push-ca/public":/ca:ro curlimages/curl:latest -s \
+    --cacert /ca/root.crt --resolve "push.$DOMAIN:$HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/")" = 200
 fi
+
+echo "### gopush root certificate over plain HTTP"
+docker run --rm --network host curlimages/curl:latest -s -H "Host: $IP" "http://127.0.0.1:18080/lab-push-ca.crt" > "$WORK/ca-download.der"
+check "http://LAB_IP/lab-push-ca.crt is the push root" cmp -s "$WORK/ca-download.der" "$WORK/push-ca/public/root.der"
+check "the CA's private files are not served" test "$(docker run --rm --network host curlimages/curl:latest -s -o /dev/null -w '%{http_code}' -H "Host: $IP" "http://127.0.0.1:18080/private/intermediate.key")" = 308
 
 echo "### WireGuard devices from the admin page"
 loc=$(hc -o /dev/null -w '%{redirect_url}' "${ORIGIN[@]}" --data-urlencode "name=phone" "$ADMIN/wireguard/add")

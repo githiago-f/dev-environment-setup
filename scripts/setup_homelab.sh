@@ -22,8 +22,9 @@ write_if_changed "$DEST/compose.yaml" < "$SRC/compose.yaml"
 write_if_changed "$DEST/Caddyfile" < "$SRC/Caddyfile"
 write_if_changed "$DEST/bootstrap-adguard.sh" < "$SRC/bootstrap-adguard.sh"
 write_if_changed "$DEST/pin-lan-ip.sh" < "$SRC/pin-lan-ip.sh"
+write_if_changed "$DEST/push-ca.sh" < "$SRC/push-ca.sh"
 write_if_changed "$DEST/wg-peer" < "$REPO_DIR/my-scripts/wg-peer"   # also run by labctl
-chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/wg-peer"
+chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/push-ca.sh" "$DEST/wg-peer"
 # labctl (admin page) is built on the box from its source
 rm -rf "$DEST/labctl" "$DEST/registrar"   # registrar: removed service, drop its old copy
 cp -r "$SRC/labctl" "$DEST/labctl"
@@ -98,6 +99,11 @@ if [ -n "${LAB_STATIC_IP:-}" ] && has_systemd; then
   fi
 fi
 [ -n "${LAB_IP:-}" ] || warn "LAB_IP is empty in $DEST/.env — set this server's LAN address"
+
+echo
+echo "=== gopush certificate authority ==="
+# name-constrained CA for https://LAB_IP and push.LAB_DOMAIN (Caddy refuses to start without it)
+bash "$DEST/push-ca.sh" "$DEST" "${LAB_DOMAIN:-lab.home.arpa}"
 
 echo
 echo "=== WireGuard (remote access) ==="
@@ -203,7 +209,10 @@ cat <<EOF
   https://admin.${LAB_DOMAIN}      admin page: status, WireGuard devices, settings
                                    ${admin_note}
   https://adguard.${LAB_DOMAIN}    AdGuard Home (same login)
-  https://push.${LAB_DOMAIN}       gopush, when its source was found (web client; API under /api)
+  https://${LAB_IP:-<LAB_IP>}            gopush app (also https://push.${LAB_DOMAIN}): install it on phones,
+                                   encrypted notifications between devices (Web Push)
+  http://${LAB_IP:-<LAB_IP>}/lab-push-ca.crt  root to trust for gopush only (name-constrained);
+                                   SHA-256 $(openssl x509 -in "$DEST/push-ca/public/root.crt" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)
   DNS allow-list: ${dns_note}
   Only private networks (LAN + WireGuard) can open them; nothing is exposed to the internet.
   DNS for the network: point your router's DNS (or each device) to ${LAB_IP:-<LAB_IP>}

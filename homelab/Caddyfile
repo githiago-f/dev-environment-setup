@@ -3,11 +3,27 @@
 #   ~/homelab/data/caddy/caddy/pki/authorities/local/root.crt
 # Only private networks get in (your LAN and WireGuard clients); everything else gets 403.
 # admin.<domain> is labctl (its own login); adguard.<domain> needs the same login.
-# push.<domain> is gopush: no lab login, its API signs every request with device keys.
+# gopush is served at https://<LAB_IP> (phones need no lab DNS for it) and at
+# push.<domain>: no lab login, its API signs every request with device keys. Its
+# certificates come from the "push" CA (push-ca.sh): name-constrained to home.arpa and
+# private IPs, so trusting it on a phone cannot let it vouch for any other site. Phones
+# download that root from http://<LAB_IP>/lab-push-ca.crt (check the fingerprint).
 {
 	local_certs
 	http_port {$CADDY_HTTP_PORT}
 	https_port {$CADDY_HTTPS_PORT}
+	pki {
+		ca push {
+			name "Home lab push"
+			root {
+				cert /push-ca/public/root.crt
+			}
+			intermediate {
+				cert /push-ca/private/intermediate.crt
+				key /push-ca/private/intermediate.key
+			}
+		}
+	}
 }
 
 (private_only) {
@@ -37,8 +53,29 @@ adguard.{$LAB_DOMAIN} {
 	reverse_proxy 127.0.0.1:{$ADGUARD_PORT}
 }
 
-push.{$LAB_DOMAIN} {
+push.{$LAB_DOMAIN}, {$LAB_IP} {
 	import private_only
+	tls {
+		issuer internal {
+			ca push
+		}
+	}
 	# SSE streams are flushed as they come (Caddy does this for text/event-stream)
 	reverse_proxy 127.0.0.1:{$GOPUSH_PORT}
+}
+
+# Plain HTTP on the bare address: only the push root certificate (public data, so a phone
+# can trust it before it can use HTTPS); everything else goes to HTTPS.
+http://{$LAB_IP} {
+	import private_only
+	handle /lab-push-ca.crt {
+		root * /push-ca-public
+		rewrite * /root.der
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=lab-push-ca.crt"
+		file_server
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
 }
