@@ -1,13 +1,12 @@
-# The lab's front door. HTTPS from Caddy's own certificate authority (nothing is exposed to
-# the internet, so public certificates are not needed); trust it once per device:
-#   ~/homelab/data/caddy/caddy/pki/authorities/local/root.crt
+# The lab's front door. HTTPS from the lab's own certificate authority (nothing is exposed
+# to the internet, so public certificates are not needed): the "push" CA made by push-ca.sh,
+# name-constrained to home.arpa names and private IPs, so trusting it on a device cannot let
+# it vouch for any other site. Trust it once per device: http://<LAB_IP>/lab-push-ca.crt
+# (~/homelab/push-ca/public/root.crt; check the fingerprint setup prints).
 # Only private networks get in (your LAN and WireGuard clients); everything else gets 403.
 # admin.<domain> is labctl (its own login); adguard.<domain> needs the same login.
 # gopush is served at https://<LAB_IP> (phones need no lab DNS for it) and at
-# push.<domain>: no lab login, its API signs every request with device keys. Its
-# certificates come from the "push" CA (push-ca.sh): name-constrained to home.arpa and
-# private IPs, so trusting it on a phone cannot let it vouch for any other site. Phones
-# download that root from http://<LAB_IP>/lab-push-ca.crt (check the fingerprint).
+# push.<domain>: no lab login, its API signs every request with device keys.
 {
 	local_certs
 	http_port {$CADDY_HTTP_PORT}
@@ -26,6 +25,15 @@
 	}
 }
 
+# every site's certificate comes from the name-constrained CA
+(lab_tls) {
+	tls {
+		issuer internal {
+			ca push
+		}
+	}
+}
+
 (private_only) {
 	@outside not remote_ip private_ranges 10.13.13.0/24
 	respond @outside "lab: private networks only" 403
@@ -38,28 +46,27 @@
 }
 
 {$LAB_DOMAIN} {
+	import lab_tls
 	import private_only
 	redir https://admin.{$LAB_DOMAIN}{uri}
 }
 
 admin.{$LAB_DOMAIN} {
+	import lab_tls
 	import private_only
 	reverse_proxy 127.0.0.1:{$LABCTL_PORT}
 }
 
 adguard.{$LAB_DOMAIN} {
+	import lab_tls
 	import private_only
 	import lab_login
 	reverse_proxy 127.0.0.1:{$ADGUARD_PORT}
 }
 
 push.{$LAB_DOMAIN}, {$LAB_IP} {
+	import lab_tls
 	import private_only
-	tls {
-		issuer internal {
-			ca push
-		}
-	}
 	# SSE streams are flushed as they come (Caddy does this for text/event-stream)
 	reverse_proxy 127.0.0.1:{$GOPUSH_PORT}
 }

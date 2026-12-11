@@ -38,7 +38,7 @@ Personal Arch Linux bootstrapper with two profiles: `desktop` (default; workstat
 ## Constraints
 
 - **Arch Linux only** — uses `pacman` + `yay`. Other distros will fail on `requirements.txt`.
-- Home lab: nothing is exposed to the internet except the WireGuard UDP port; services use Caddy's local CA (`local_certs`), names under `home.arpa`.
+- Home lab: nothing is exposed to the internet except the WireGuard UDP port; services use the lab's name-constrained CA (`homelab/push-ca.sh`), names under `home.arpa`.
 
 ## Opener scripts
 
@@ -63,7 +63,7 @@ Other scripts: `ztask-sync` (ztask store ⇄ lab task board), `ts` (one tmux ses
 - SSH on the server: key-only (`/etc/ssh/sshd_config.d/10-homelab.conf`) only when `~/.ssh/authorized_keys` exists, so a headless box is never locked out
 - AdGuard allow-list: `ADGUARD_ALLOWED_CLIENTS` (.env) applied by bootstrap-adguard.sh (+127.0.0.1, ::1; empty = everyone; other access fields kept). labctl must pass it whenever it runs the bootstrap
 - LAB_IP: `pin-lan-ip.sh` (setup, `LAB_STATIC_IP`) pins the address via NM/networkd/dhcpcd; labctl re-detects it every minute (`LAB_IP_AUTO`) and re-runs bootstrap-adguard. labctl runs as root: `writeEnv` must keep `.env` owned by the user
-- gopush: compose profile `gopush`, enabled when `~/homelab/gopush/Dockerfile` exists (setup copies `$GOPUSH_SRC`, git-tracked + untracked-not-ignored files); Caddy `https://<LAB_IP>` and `push.<domain>` → 127.0.0.1:GOPUSH_PORT, no lab login (Web Push PWA; phones use the IP: no lab DNS). TLS for those sites comes from the `push` CA (`homelab/push-ca.sh` → `~/homelab/push-ca/`): name-constrained to home.arpa + private IPs, root key destroyed after signing the intermediate Caddy uses; root served at `http://<LAB_IP>/lab-push-ca.crt` (only that path). Caddy does not start without it, so setup and tests/homelab_stack.sh create it first. labctl re-creates caddy when LAB_IP changes
+- gopush: compose profile `gopush`, enabled when `~/homelab/gopush/Dockerfile` exists (setup copies `$GOPUSH_SRC`, git-tracked + untracked-not-ignored files); Caddy `https://<LAB_IP>` and `push.<domain>` → 127.0.0.1:GOPUSH_PORT, no lab login (Web Push PWA; phones use the IP: no lab DNS). TLS for every lab site (admin, adguard, push, the IP) comes from the `push` CA (`lab_tls` snippet; `homelab/push-ca.sh` → `~/homelab/push-ca/`): name-constrained to home.arpa + private IPs, root key destroyed after signing the intermediate Caddy uses; root served at `http://<LAB_IP>/lab-push-ca.crt` (only that path). Caddy does not start without it, so setup and tests/homelab_stack.sh create it first. labctl re-creates caddy when LAB_IP changes
 - `github_requirements.txt` — `owner/repo` entries for GitHub release downloads
 - `go_tools.txt` — Go module paths installed with `go install <module>@latest` (lazyapi, gopls, swag, task)
 - `config/nvim/` — Neovim configuration (managed separately)

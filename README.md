@@ -91,7 +91,7 @@ The box needs no screen: everything is done from an admin page in the browser.
 | Task board | `https://admin.lab.home.arpa/tasks`: the ztask tasks of every computer (desktop, work) as sticky notes; finished ones under "feito" |
 | AdGuard Home | DNS with ad and tracker blocking (`https://adguard.lab.home.arpa`), optionally only for your computers |
 | gopush | End-to-end encrypted notifications between your devices, installable on phones with push notifications (`https://<LAB_IP>`, also `https://push.lab.home.arpa`), built from `~/projects/gopush` when present |
-| Caddy | The front door: HTTPS from its own certificate authority, private networks only |
+| Caddy | The front door: HTTPS from the lab's own name-constrained certificate authority, private networks only |
 | WireGuard | Reach the lab from your phone or laptop away from home |
 | gluetun + Proton VPN | Optional: send chosen services' traffic out through Proton VPN |
 
@@ -117,10 +117,11 @@ address.
 lab DNS needed, which is what phones use) and `https://push.lab.home.arpa`, with no lab
 login: its API signs every request. Data: `~/homelab/data/gopush`.
 
-Its certificates come from a separate CA (`homelab/push-ca.sh`, in `~/homelab/push-ca`),
-not Caddy's: the root and the intermediate are name-constrained to `home.arpa` names and
-private IP addresses, and the root key is destroyed after signing, so trusting it on a phone
-can never let it vouch for another site. To install the app on a phone:
+Every lab site's certificate comes from the lab CA (`homelab/push-ca.sh`, in
+`~/homelab/push-ca`), not Caddy's general one: the root and the intermediate are
+name-constrained to `home.arpa` names and private IP addresses, and the root key is destroyed
+after signing, so trusting it on a phone can never let it vouch for another site. To install
+the app on a phone:
 
 1. Open `http://<LAB_IP>/lab-push-ca.crt` and install it as a CA certificate (Android:
    Settings > Security > Encryption & credentials > Install a certificate > CA certificate;
@@ -158,8 +159,8 @@ After the first run:
    the key's fingerprint and asks you to confirm. Once a key is authorized, SSH is key-only.
 2. From the desktop: `lab-rotate <box>` to set the admin password.
 3. Point your router's DNS (or each device) to the box.
-4. Open `https://admin.lab.home.arpa` (trust Caddy's root certificate once per device:
-   `~/homelab/data/caddy/caddy/pki/authorities/local/root.crt`).
+4. Open `https://admin.lab.home.arpa` (trust the lab's root certificate once per device:
+   `http://<LAB_IP>/lab-push-ca.crt`, name-constrained to the lab; check its fingerprint).
 5. Remote access: set `WG_ENDPOINT` on the settings page, forward UDP 51820 on the
    router, then add a device on the devices page and scan its QR code.
 6. Proton VPN: paste your WireGuard private key from your Proton account on the settings

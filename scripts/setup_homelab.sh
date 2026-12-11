@@ -103,7 +103,7 @@ fi
 
 echo
 echo "=== gopush certificate authority ==="
-# name-constrained CA for https://LAB_IP and push.LAB_DOMAIN (Caddy refuses to start without it)
+# name-constrained CA for every lab site (Caddy refuses to start without it)
 bash "$DEST/push-ca.sh" "$DEST" "${LAB_DOMAIN:-lab.home.arpa}"
 
 echo
@@ -237,7 +237,7 @@ cat <<EOF
   DNS allow-list: ${dns_note}
   Only private networks (LAN + WireGuard) can open them; nothing is exposed to the internet.
   DNS for the network: point your router's DNS (or each device) to ${LAB_IP:-<LAB_IP>}
-  HTTPS: trust $DEST/data/caddy/caddy/pki/authorities/local/root.crt once per device
+  HTTPS: trust http://${LAB_IP:-<LAB_IP>}/lab-push-ca.crt once per device (name-constrained lab CA)
   Remote access: add devices on the admin page or with wg-peer <device>
                  (forward UDP ${WG_PORT:-51820} on the router; set WG_ENDPOINT)
 EOF
