@@ -73,10 +73,21 @@ adguard.{$LAB_DOMAIN} {
 	reverse_proxy 127.0.0.1:{$ADGUARD_PORT}
 }
 
-push.{$LAB_DOMAIN}, {$LAB_IP} {
+{$LAB_IP} {
 	import lab_tls
 	import private_only
 	# SSE streams are flushed as they come (Caddy does this for text/event-stream)
+	reverse_proxy 127.0.0.1:{$GOPUSH_PORT}
+}
+
+# One origin for the web app: a browser keeps its keys and topics per origin, so the page
+# under the lab name sends you to https://<LAB_IP> (the #join=... fragment survives the
+# redirect). The API keeps answering here for clients configured with the name.
+push.{$LAB_DOMAIN} {
+	import lab_tls
+	import private_only
+	@page not path /api/*
+	redir @page https://{$LAB_IP}{uri} 308
 	reverse_proxy 127.0.0.1:{$GOPUSH_PORT}
 }
 

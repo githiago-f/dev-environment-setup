@@ -143,12 +143,12 @@ check "AdGuard opens with the lab login" test "$(hc -o /dev/null -w '%{http_code
 if [ -n "${GOPUSH_SRC:-}" ]; then
   echo "### gopush behind Caddy"
   hp() { docker run --rm --network host curlimages/curl:latest -sk --resolve "push.$DOMAIN:$HTTPS:127.0.0.1" "$@"; }
-  for _ in $(seq 1 30); do [ "$(hp -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/")" = 200 ] && break; sleep 1; done
-  check "gopush web client at push.$DOMAIN" grep -q "<html" <<<"$(hp "https://push.$DOMAIN:$HTTPS/")"
+  for _ in $(seq 1 30); do [ "$(hp -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/api/push/vapid-public-key")" = 200 ] && break; sleep 1; done
+  check "gopush page at push.$DOMAIN sends to the one origin https://LAB_IP" test "$(hp -o /dev/null -w '%{http_code} %{redirect_url}' "https://push.$DOMAIN:$HTTPS/x?y=1")" = "308 https://$IP/x?y=1"
   check "gopush API answers (unsigned SSE refused)" test "$(hp -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/api/topics/x/events")" = 401
   check "gopush Web Push key published" grep -q public_key <<<"$(hp "https://push.$DOMAIN:$HTTPS/api/push/vapid-public-key")"
   check "push.$DOMAIN chains to the name-constrained push CA" test "$(docker run --rm --network host -v "$WORK/push-ca/public":/ca:ro curlimages/curl:latest -s \
-    --cacert /ca/root.crt --resolve "push.$DOMAIN:$HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/")" = 200
+    --cacert /ca/root.crt --resolve "push.$DOMAIN:$HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/api/push/vapid-public-key")" = 200
 fi
 
 echo "### gopush root certificate over plain HTTP"
