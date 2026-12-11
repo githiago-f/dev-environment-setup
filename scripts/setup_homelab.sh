@@ -30,7 +30,12 @@ for svc in labctl registrar; do
   cp -r "$SRC/$svc" "$DEST/$svc"
 done
 # registrar keys: yours to edit (lab-register authorize), so created by you, not by docker
-mkdir -p "$DEST/data/registrar"
+# (data/ itself is usually root's: docker created it for the other services)
+if [ ! -w "$DEST/data/registrar" ]; then
+  mkdir -p "$DEST/data/registrar" 2>/dev/null ||
+    sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 "$DEST/data/registrar"
+  [ -w "$DEST/data/registrar" ] || sudo chown "$(id -u):$(id -g)" "$DEST/data/registrar"
+fi
 [ -f "$DEST/data/registrar/authorized_keys" ] || install -m 600 /dev/null "$DEST/data/registrar/authorized_keys"
 
 # gopush: built from its source; a git checkout is copied without ignored files (node_modules,
