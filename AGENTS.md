@@ -44,7 +44,7 @@ Personal Arch Linux bootstrapper with two profiles: `desktop` (default; workstat
 
 Any file in `my-scripts/` with `# opener: cd` within the first 3 lines gets special treatment by `setup.sh` — it becomes a bash function in `.bashrc` that `cd`s to the script's output directory. Current openers: `gc` (git clone + cd), `np` (new project scaffold), `op` (fzf project/config picker; `op --list` prints the candidates).
 
-Other scripts: `ts` (one tmux session per project/worktree, `prefix f`), `keys` (nvim + tmux cheat sheet page from the live keymaps, `<leader>?` / `prefix ?`), `pm`, `cht`, `frk`.
+Other scripts: `ztask-sync` (ztask store ⇄ lab task board), `ts` (one tmux session per project/worktree, `prefix f`), `keys` (nvim + tmux cheat sheet page from the live keymaps, `<leader>?` / `prefix ?`), `pm`, `cht`, `frk`.
 
 ## Dev workflow (nvim + tmux)
 
@@ -58,6 +58,7 @@ Other scripts: `ts` (one tmux session per project/worktree, `prefix f`), `keys` 
 - `requirements.txt` — packages for every profile; `requirements-desktop.txt` / `requirements-server.txt` — profile extras (one per line, `#` comments)
 - `homelab/` — `compose.yaml`, `Caddyfile`, `env.example`, `bootstrap-adguard.sh`, `pin-lan-ip.sh`, `push-ca.sh`; `wg-peer [--remove] <name>` (my-scripts, also copied to `~/homelab` for labctl) manages WireGuard devices. Clients reach only the server (AllowedIPs = 10.13.13.0/24 + LAN_IP/32), so no IP forwarding/NAT is configured
 - `homelab/labctl/` — Go admin page (stdlib + x/crypto/bcrypt; `go test ./...`, also run by its Dockerfile). Listens on 127.0.0.1 with host networking; Caddy (host network too) is the only way in: `private_ranges` + 10.13.13.0/24 only, `forward_auth` to `/auth/check` puts AdGuard behind the same login (AdGuard's own users are removed by the bootstrap; its UI is loopback-only). Password = bcrypt in `~/homelab/admin.hash`, set by `labctl passwd` (stdin) via `lab-passwd` on the box, driven by `lab-rotate` on the desktop (Proton Pass first, then SSH). Rewriting the hash logs every session out. POSTs need a lab `Origin` (CSRF); secrets in `.env` are never rendered
+- ztask board: labctl `GET /tasks` (behind the login; `?view=done` = "feito", `?store=`) reads `~/homelab/ztask/<store>/` (tasks/*.json + log.jsonl; `Decisão:` notes shown as decisions), checked out by `homelab/ztask-post-receive` from the bare repos `~/homelab/ztask/<store>.git` that setup creates for `ZTASK_STORES` (denyNonFastForwards + denyDeletes). Computers push with `my-scripts/ztask-sync --setup <store> user@box` (remote `lab` + post-commit hook running `ztask-sync --quiet` detached); a work computer's key is limited with `homelab/ztask-git-shell <store>` as an authorized_keys forced command
 - First login: `my-scripts/lab-pair` — setup_homelab (interactive terminal, not yet paired, `LAB_PAIR!=0`) runs `--accept`: socat on TCP 8096 limited to the LAN subnet, fingerprint confirmed on the box's keyboard, state `~/.local/state/setup-repo/lab-paired`
 - SSH on the server: key-only (`/etc/ssh/sshd_config.d/10-homelab.conf`) only when `~/.ssh/authorized_keys` exists, so a headless box is never locked out
 - AdGuard allow-list: `ADGUARD_ALLOWED_CLIENTS` (.env) applied by bootstrap-adguard.sh (+127.0.0.1, ::1; empty = everyone; other access fields kept). labctl must pass it whenever it runs the bootstrap

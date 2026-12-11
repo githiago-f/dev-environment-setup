@@ -1,0 +1,14 @@
+#!/bin/sh
+# post-receive hook of ~/homelab/ztask/<name>.git (installed by setup_homelab.sh): checks
+# the pushed main out into ~/homelab/ztask/<name>/, the copy the lab's task board reads.
+set -eu
+git_dir=$(cd "$(git rev-parse --git-dir)" && pwd)
+name=$(basename "$git_dir" .git)
+work=$(dirname "$git_dir")/$name
+while read -r _old new ref; do
+  [ "$ref" = refs/heads/main ] || continue
+  case "$new" in *[!0]*) ;; *) continue ;; esac   # branch deleted: keep the last copy
+  mkdir -p "$work"
+  git --git-dir="$git_dir" --work-tree="$work" checkout -q -f main
+  git --git-dir="$git_dir" --work-tree="$work" clean -q -f -d
+done

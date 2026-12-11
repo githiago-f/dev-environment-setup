@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# ztask-sync: keeps this computer's ztask store (~/.ztask, or $ZTASK_HOME) in the home lab,
+# where the task board (https://admin.<lab domain>/tasks) shows every computer's tasks.
+#
+#   ztask-sync --setup <name> [user@host]   once per computer: <name> is this store on the
+#                                           box (desktop, work, ...; see ZTASK_STORES in the
+#                                           lab's .env); adds the git remote "lab" and a
+#                                           post-commit hook, then syncs
+#   ztask-sync [--quiet]                    pull --rebase from the lab, then push; the hook
+#                                           runs it in the background after every ztask change
+#
+# The box must accept this computer's SSH key: a full login, or (for a work computer) a key
+# limited to its store with homelab/ztask-git-shell.
+set -euo pipefail
+
+Z="${ZTASK_HOME:-$HOME/.ztask}"
+quiet=0
+say() { [ "$quiet" = 1 ] || echo "$@"; }
+die() { echo "ztask-sync: $*" >&2; exit 1; }
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=10}"
+git -C "$Z" rev-parse --git-dir >/dev/null 2>&1 || die "$Z is not a git repository (run ztask once first)"
+
+if [ "${1:-}" = --setup ]; then
+  name="${2:-}"; host="${3:-}"
+  [[ "$name" =~ ^[a-z0-9_-]+$ ]] || die "usage: ztask-sync --setup <name: a-z 0-9 _ -> [user@host]"
+  if [ -z "$host" ]; then
+    host=$(git -C "$Z" remote get-url lab 2>/dev/null | sed -n 's/:.*//p')
+    [ -n "$host" ] || die "give the box: ztask-sync --setup $name user@host"
+  fi
+  url="$host:homelab/ztask/$name.git"
+  if git -C "$Z" remote get-url lab >/dev/null 2>&1; then
+    git -C "$Z" remote set-url lab "$url"
+  else
+    git -C "$Z" remote add lab "$url"
+  fi
+  self=$(command -v ztask-sync || readlink -f "$0")
+  hook="$(git -C "$Z" rev-parse --absolute-git-dir)/hooks/post-commit"
+  cat > "$hook" <<HOOK
+#!/bin/sh
+# ztask-sync: push each ztask change to the home lab in the background (never blocks ztask)
+[ -x "$self" ] || exit 0
+setsid -f "$self" --quiet </dev/null >/dev/null 2>&1 || true
+HOOK
+  chmod 755 "$hook"
+  echo "remote lab = $url; post-commit hook installed"
+  shift 3 2>/dev/null || shift $#
+fi
+[ "${1:-}" = --quiet ] && quiet=1
+
+git -C "$Z" remote get-url lab >/dev/null 2>&1 || die "no remote \"lab\" yet: ztask-sync --setup <name> user@host"
+lock="$(git -C "$Z" rev-parse --absolute-git-dir)/ztask-sync.lock"
+exec 9>"$lock"
+flock -w 60 9 || die "another ztask-sync is still running"
+
+git -C "$Z" fetch -q lab || die "cannot reach the lab (git fetch lab failed)"
+if git -C "$Z" rev-parse -q --verify refs/remotes/lab/main >/dev/null; then
+  if ! git -C "$Z" merge-base --is-ancestor refs/remotes/lab/main HEAD; then
+    # the same store was changed from somewhere else: replay ours on top
+    if ! git -C "$Z" rebase -q --autostash refs/remotes/lab/main; then
+      git -C "$Z" rebase --abort 2>/dev/null || true
+      die "rebase on lab/main failed; resolve by hand in $Z (git pull --rebase lab main)"
+    fi
+  fi
+fi
+git -C "$Z" push -q lab HEAD:refs/heads/main || die "git push to the lab failed"
+say "ztask store synced with $(git -C "$Z" remote get-url lab)"

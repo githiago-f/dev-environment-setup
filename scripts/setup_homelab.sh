@@ -23,8 +23,9 @@ write_if_changed "$DEST/Caddyfile" < "$SRC/Caddyfile"
 write_if_changed "$DEST/bootstrap-adguard.sh" < "$SRC/bootstrap-adguard.sh"
 write_if_changed "$DEST/pin-lan-ip.sh" < "$SRC/pin-lan-ip.sh"
 write_if_changed "$DEST/push-ca.sh" < "$SRC/push-ca.sh"
+write_if_changed "$DEST/ztask-git-shell" < "$SRC/ztask-git-shell"
 write_if_changed "$DEST/wg-peer" < "$REPO_DIR/my-scripts/wg-peer"   # also run by labctl
-chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/push-ca.sh" "$DEST/wg-peer"
+chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/push-ca.sh" "$DEST/ztask-git-shell" "$DEST/wg-peer"
 # labctl (admin page) is built on the box from its source
 rm -rf "$DEST/labctl" "$DEST/registrar"   # registrar: removed service, drop its old copy
 cp -r "$SRC/labctl" "$DEST/labctl"
@@ -104,6 +105,25 @@ echo
 echo "=== gopush certificate authority ==="
 # name-constrained CA for https://LAB_IP and push.LAB_DOMAIN (Caddy refuses to start without it)
 bash "$DEST/push-ca.sh" "$DEST" "${LAB_DOMAIN:-lab.home.arpa}"
+
+echo
+echo "=== ztask stores (task board) ==="
+# one bare repo per computer's ztask store; each push is checked out for the board
+mkdir -p "$DEST/ztask"
+IFS=',' read -r -a ztask_stores <<<"${ZTASK_STORES:-desktop,work}"
+for name in "${ztask_stores[@]}"; do
+  [[ "$name" =~ ^[a-z0-9_-]+$ ]] || { warn "ZTASK_STORES: skipping \"$name\" (a-z 0-9 _ - only)"; continue; }
+  repo="$DEST/ztask/$name.git"
+  if [ ! -d "$repo" ]; then
+    git init -q --bare -b main "$repo"
+    echo "  created $repo"
+  fi
+  # history can only grow: a compromised computer cannot rewrite or delete it
+  git -C "$repo" config receive.denyNonFastForwards true
+  git -C "$repo" config receive.denyDeletes true
+  install -m 755 "$SRC/ztask-post-receive" "$repo/hooks/post-receive"
+  echo "  $name: push with  ztask-sync --setup $name $(id -un)@${LAB_IP:-<box>}"
+done
 
 echo
 echo "=== WireGuard (remote access) ==="
@@ -209,6 +229,7 @@ cat <<EOF
   https://admin.${LAB_DOMAIN}      admin page: status, WireGuard devices, settings
                                    ${admin_note}
   https://adguard.${LAB_DOMAIN}    AdGuard Home (same login)
+  https://admin.${LAB_DOMAIN}/tasks  ztask board: every computer's tasks as sticky notes (same login)
   https://${LAB_IP:-<LAB_IP>}            gopush app (also https://push.${LAB_DOMAIN}): install it on phones,
                                    encrypted notifications between devices (Web Push)
   http://${LAB_IP:-<LAB_IP>}/lab-push-ca.crt  root to trust for gopush only (name-constrained);

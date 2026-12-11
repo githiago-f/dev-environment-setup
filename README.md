@@ -88,6 +88,7 @@ The box needs no screen: everything is done from an admin page in the browser.
 | Service | What it is for |
 |---|---|
 | Admin page | `https://admin.lab.home.arpa`: service status, restart and logs, WireGuard devices with QR codes, settings |
+| Task board | `https://admin.lab.home.arpa/tasks`: the ztask tasks of every computer (desktop, work) as sticky notes; finished ones under "feito" |
 | AdGuard Home | DNS with ad and tracker blocking (`https://adguard.lab.home.arpa`), optionally only for your computers |
 | gopush | End-to-end encrypted notifications between your devices, installable on phones with push notifications (`https://<LAB_IP>`, also `https://push.lab.home.arpa`), built from `~/projects/gopush` when present |
 | Caddy | The front door: HTTPS from its own certificate authority, private networks only |
@@ -130,6 +131,20 @@ can never let it vouch for another site. To install the app on a phone:
 
 The CLI: `SSL_CERT_FILE=~/homelab/push-ca/public/root.crt gopush --server https://<LAB_IP> …`
 (any copy of `root.crt`).
+
+**Task board.** Each computer's ztask store (`~/.ztask`, a git repo) is pushed to its own
+repo on the box (`~/homelab/ztask/<name>.git`, names from `ZTASK_STORES`, default
+`desktop,work`); a hook checks every push out for the board, which shows open tasks as sticky
+notes (with the user's decisions and the next step) and finished ones under "feito". Those
+repos refuse force-pushes and deletions. On each computer, once:
+
+    ztask-sync --setup desktop you@<LAB_IP>      # or: work
+
+That adds the git remote `lab` and a post-commit hook, so every ztask change is pulled
+(`--rebase`) and pushed in the background; `ztask-sync` syncs by hand. A work computer should
+not get a full login on the box: add its key to `~/.ssh/authorized_keys` there as
+`restrict,command="/home/<you>/homelab/ztask-git-shell work" ssh-ed25519 AAAA… work-laptop`,
+which allows only git push/pull of `homelab/ztask/work.git`.
 
 **Password.** It is never typed into the box. From your desktop, `lab-rotate homelab`
 creates a 32-character password, saves it in Proton Pass ("home lab admin") and applies
