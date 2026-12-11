@@ -29,6 +29,7 @@ services:
       ADGUARD_PORT: ${ADGUARD_PORT:-3000}
       GOPUSH_PORT: ${GOPUSH_PORT:-8088}
       LAB_IP: ${LAB_IP:?LAB_IP must be set in .env}
+      ADMIN_IP_PORT: ${ADMIN_IP_PORT:-8443}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./push-ca:/push-ca:ro                   # gopush's name-constrained CA (push-ca.sh)
@@ -49,6 +50,7 @@ services:
       WG_DIR: ${WG_DIR:-/etc/wireguard}
       LAB_DOMAIN: ${LAB_DOMAIN}
       ADGUARD_URL: http://127.0.0.1:${ADGUARD_PORT:-3000}
+      ADMIN_IP_PORT: ${ADMIN_IP_PORT:-8443}   # also served at https://<LAB_IP>:<this>
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # same path as on the host, so `docker compose` from inside resolves ./data correctly

@@ -4,7 +4,8 @@
 # it vouch for any other site. Trust it once per device: http://<LAB_IP>/lab-push-ca.crt
 # (~/homelab/push-ca/public/root.crt; check the fingerprint setup prints).
 # Only private networks get in (your LAN and WireGuard clients); everything else gets 403.
-# admin.<domain> is labctl (its own login); adguard.<domain> needs the same login.
+# admin.<domain> (also https://<LAB_IP>:<ADMIN_IP_PORT>) is labctl (its own login);
+# adguard.<domain> needs the same login.
 # gopush is served at https://<LAB_IP> (phones need no lab DNS for it) and at
 # push.<domain>: no lab login, its API signs every request with device keys.
 {
@@ -52,6 +53,14 @@
 }
 
 admin.{$LAB_DOMAIN} {
+	import lab_tls
+	import private_only
+	reverse_proxy 127.0.0.1:{$LABCTL_PORT}
+}
+
+# the admin page (and the task board) on the bare address too, for devices that do not use
+# the lab's DNS; labctl gives it a host-only session cookie
+{$LAB_IP}:{$ADMIN_IP_PORT} {
 	import lab_tls
 	import private_only
 	reverse_proxy 127.0.0.1:{$LABCTL_PORT}

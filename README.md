@@ -88,12 +88,17 @@ The box needs no screen: everything is done from an admin page in the browser.
 | Service | What it is for |
 |---|---|
 | Admin page | `https://admin.lab.home.arpa`: service status, restart and logs, WireGuard devices with QR codes, settings |
-| Task board | `https://admin.lab.home.arpa/tasks`: the ztask tasks of every computer (desktop, work) as sticky notes; finished ones under "feito" |
+| Task board | `https://admin.lab.home.arpa/tasks` (or `https://<LAB_IP>:8443/tasks` without the lab's DNS): the ztask tasks of every computer (desktop, work) as sticky notes; finished ones under "feito" |
 | AdGuard Home | DNS with ad and tracker blocking (`https://adguard.lab.home.arpa`), optionally only for your computers |
 | gopush | End-to-end encrypted notifications between your devices, installable on phones with push notifications (`https://<LAB_IP>`, also `https://push.lab.home.arpa`), built from `~/projects/gopush` when present |
 | Caddy | The front door: HTTPS from the lab's own name-constrained certificate authority, private networks only |
 | WireGuard | Reach the lab from your phone or laptop away from home |
 | gluetun + Proton VPN | Optional: send chosen services' traffic out through Proton VPN |
+
+**Without the lab's DNS** (a work computer with no admin rights, a phone): the admin page and
+task board are also at `https://<LAB_IP>:8443` (`ADMIN_IP_PORT`); trust the lab CA in the
+user's own certificate store (Windows: `certutil -user -addstore Root lab-push-ca.crt`, no admin
+needed). The session there is a host-only cookie; AdGuard still needs the lab name.
 
 **Access.** Only your LAN and WireGuard devices can open the pages; anything else gets
 403, and nothing is exposed to the internet except the WireGuard port (which ignores

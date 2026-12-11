@@ -58,6 +58,7 @@ CADDY_HTTPS_PORT=$HTTPS
 LABCTL_PORT=18090
 ADGUARD_PORT=13000
 GOPUSH_PORT=18088
+ADMIN_IP_PORT=18444
 EOF
 # AdGuard DNS on a spare port (the real stack uses 53)
 cat > "$WORK/compose.override.yaml" <<'EOF'
