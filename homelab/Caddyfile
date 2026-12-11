@@ -73,11 +73,25 @@ adguard.{$LAB_DOMAIN} {
 	reverse_proxy 127.0.0.1:{$ADGUARD_PORT}
 }
 
+(lab_ca_download) {
+	handle /lab-push-ca.crt {
+		root * /push-ca-public
+		rewrite * /root.der
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=lab-push-ca.crt"
+		file_server
+	}
+}
+
 {$LAB_IP} {
 	import lab_tls
 	import private_only
-	# SSE streams are flushed as they come (Caddy does this for text/event-stream)
-	reverse_proxy 127.0.0.1:{$GOPUSH_PORT}
+	# the root certificate at the same path as over HTTP (browsers upgrade http:// links)
+	import lab_ca_download
+	handle {
+		# SSE streams are flushed as they come (Caddy does this for text/event-stream)
+		reverse_proxy 127.0.0.1:{$GOPUSH_PORT}
+	}
 }
 
 # One origin for the web app: a browser keeps its keys and topics per origin, so the page
@@ -95,13 +109,7 @@ push.{$LAB_DOMAIN} {
 # can trust it before it can use HTTPS); everything else goes to HTTPS.
 http://{$LAB_IP} {
 	import private_only
-	handle /lab-push-ca.crt {
-		root * /push-ca-public
-		rewrite * /root.der
-		header Content-Type application/x-x509-ca-cert
-		header Content-Disposition "attachment; filename=lab-push-ca.crt"
-		file_server
-	}
+	import lab_ca_download
 	handle {
 		redir https://{host}{uri} 308
 	}
