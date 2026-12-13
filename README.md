@@ -152,6 +152,19 @@ not get a full login on the box: add its key to `~/.ssh/authorized_keys` there a
 `restrict,command="/home/<you>/homelab/ztask-git-shell work" ssh-ed25519 AAAA… work-laptop`,
 which allows only git push/pull of `homelab/ztask/work.git`.
 
+**ztask worker.** The `ztask-worker` container sends a gopush notification when a computer is
+off and something there came due or is going stale. Each computer says it is on with
+`ztask config set heartbeat <its git remote to the box>` (needs the ztask schedule timer). Setup
+starts the container when `~/homelab/ztask-worker/bin/ztask` exists (a static ztask >= 1.6).
+Next to it, `gopush/ztask.json` (mode 600) is the box's own device: invite it with
+`gopush invite ztask`, then `gopush --keys-path <dir> join ztask --code .. --key ..`. Configure it once, in
+`~/homelab`:
+
+    z() { docker compose --profile ztask-worker run --rm ztask-worker /opt/ztask/ztask "$@"; }
+    z notify add phone --type gopush --server https://<LAB_IP> --topic ztask \
+      --identity-file /gopush/ztask.json --ca-file /push-ca/root.crt
+    z config set timezone America/Sao_Paulo
+
 **Password.** It is never typed into the box. From your desktop, `lab-rotate homelab`
 creates a 32-character password, saves it in Proton Pass ("home lab admin") and applies
 it to the box over SSH, logging every session out. `lab-rotate --install-timer homelab`

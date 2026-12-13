@@ -9,6 +9,8 @@
 #                (profile "gopush", built from its source when setup finds it),
 #                https://<LAB_IP> and https://push.<domain>; needs outbound HTTPS to the
 #                browsers' push services (Google, Apple, Mozilla, Microsoft)
+#   ztask-worker tells you through gopush what is due or stale on a computer that is off
+#                (profile "ztask-worker", on when ~/homelab/ztask-worker/bin/ztask exists)
 #   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
 #                through Proton use `network_mode: "service:gluetun"` (example at the end)
 #
@@ -77,6 +79,27 @@ services:
       - "127.0.0.1:${GOPUSH_PORT:-8088}:8080"   # Caddy publishes it as push.<domain>
     volumes:
       - ./data/gopush:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  ztask-worker:
+    image: alpine:3   # only runs the static binary
+    profiles: ["ztask-worker"]
+    restart: unless-stopped
+    init: true
+    user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
+    command: ["/opt/ztask/ztask", "worker", "--stores", "/stores"]
+    environment:
+      ZTASK_HOME: /home/worker
+    volumes:
+      - ./ztask-worker/bin:/opt/ztask:ro
+      - ./ztask-worker/home:/home/worker       # its own store: notifiers, settings, state
+      - ./ztask-worker/gopush:/gopush:ro       # its gopush device key (gopush join)
+      - ./push-ca/public:/push-ca:ro
+      - ./ztask:/stores:ro                     # every computer's pushed store
+      - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

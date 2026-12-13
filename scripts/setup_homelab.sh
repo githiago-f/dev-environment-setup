@@ -73,7 +73,7 @@ else
   fi
 fi
 # where the stack lives: compose mounts it at the same path inside labctl
-sed -i "s|^HOMELAB_DIR=.*|HOMELAB_DIR=$DEST|" "$DEST/.env"
+sed -i -e "s|^HOMELAB_DIR=.*|HOMELAB_DIR=$DEST|" -e "s|^LAB_UID=.*|LAB_UID=$(id -u)|" -e "s|^LAB_GID=.*|LAB_GID=$(id -g)|" "$DEST/.env"
 # the LAN address may change between boots (DHCP); labctl also checks it every minute
 current_ip=$(sed -n 's/^LAB_IP=//p' "$DEST/.env")
 if [ -n "$lan_ip" ] && [ "$lan_ip" != "$current_ip" ] && ! grep -qix "LAB_IP_AUTO=off" "$DEST/.env"; then
@@ -204,6 +204,10 @@ fi
 if [ -f "$DEST/gopush/Dockerfile" ]; then
   profiles+=(--profile gopush)
   echo "  gopush enabled"
+fi
+if [ -x "$DEST/ztask-worker/bin/ztask" ]; then
+  profiles+=(--profile ztask-worker)
+  echo "  ztask-worker enabled"
 fi
 retry 3 "${DOCKER[@]}" compose "${profiles[@]}" pull --quiet --ignore-buildable
 "${DOCKER[@]}" compose "${profiles[@]}" build --pull --quiet
