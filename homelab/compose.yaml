@@ -39,7 +39,7 @@ services:
       ADMIN_IP_PORT: ${ADMIN_IP_PORT:-8443}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./generated:/etc/caddy/generated:ro     # sites and paths control-pane makes from routes.json
+      - ./data/control-pane/routes:/etc/caddy/generated:ro   # sites and paths control-pane makes from routes.json
       - ./push-ca:/push-ca:ro                   # gopush's name-constrained CA (push-ca.sh)
       - ./push-ca/public:/push-ca-public:ro     # served over HTTP: the root certificate only
       - ./data/caddy:/data
@@ -114,7 +114,7 @@ services:
       LAB_DOMAIN: ${LAB_DOMAIN}
       # config layers over the built-in tabs: labctl's, this lab's, then yours (never overwritten)
       CONFIG_DIRS: /config/labctl:/config/lab:/config/local
-      ROUTES_DIR: /routes
+      ROUTES_DIR: /data/routes   # in its own data dir: it has no right to write files of yours
       HOST_ROOT: /host
       DATA_DIR: /data
       TZ: ${TZ:-UTC}
@@ -125,7 +125,6 @@ services:
       - ./labctl/panel:/config/labctl:ro    # labctl's tabs: devices, tasks, settings
       - ./panel:/config/lab:ro              # this lab's: DNS tab, routes.json, AdGuard history
       - ./panel.local:/config/local:ro      # your own tabs and overrides
-      - ./generated:/routes                 # Caddy files made from routes.json
 
   ztask-worker:
     image: alpine:3   # only runs the static binary

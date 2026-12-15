@@ -33,7 +33,7 @@ chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/push-ca.sh" 
 rm -rf "$DEST/registrar"   # removed service, drop its old copy
 # the dashboard's config layer for this lab (DNS tab, routes.json); panel.local/ is yours
 rm -rf "$DEST/panel" && cp -r "$SRC/panel" "$DEST/panel"
-mkdir -p "$DEST/panel.local" "$DEST/generated"
+mkdir -p "$DEST/panel.local"
 
 # labctl, control-pane and gopush: built on the box from their source (cloned from their repo
 # when missing); a git checkout is copied without ignored files, uncommitted changes included

@@ -47,7 +47,7 @@ for name in labctl control-pane; do
   mkdir -p "$WORK/$name"
   (cd "$src" && git ls-files -z --cached --others --exclude-standard | xargs -0 -r tar -cf -) | tar -xif - -C "$WORK/$name"
 done
-mkdir -p "$WORK/panel.local" "$WORK/generated"
+mkdir -p "$WORK/panel.local"
 cp "$REPO_DIR/my-scripts/wg-peer" "$WORK/wg-peer"
 bash "$WORK/push-ca.sh" "$WORK" "$DOMAIN" >/dev/null   # Caddy needs gopush's CA to start
 mkdir -p "$WORK/wg"
@@ -135,7 +135,7 @@ touch "$WORK/jar"; chmod 666 "$WORK/jar"
 echo "### login gate"
 # adguard.<domain> is a route control-pane writes for Caddy (routes.json): wait for it
 for _ in $(seq 1 30); do [ "$(hc -o /dev/null -w '%{http_code}' "https://adguard.$DOMAIN:$HTTPS/")" = 302 ] && break; sleep 1; done
-check "control-pane generated the adguard route" grep -q "adguard.{\$LAB_DOMAIN}" "$WORK/generated/sites.caddy"
+check "control-pane generated the adguard route" grep -q "adguard.{\$LAB_DOMAIN}" <<<"$(rd "$WORK/data/control-pane/routes/sites.caddy")"
 loc=$(hc -o /dev/null -w '%{redirect_url}' "https://adguard.$DOMAIN:$HTTPS/")
 echo "    adguard without login -> $loc"
 check "AdGuard needs the lab login" grep -q "^$ADMIN/login?next=" <<<"$loc"
