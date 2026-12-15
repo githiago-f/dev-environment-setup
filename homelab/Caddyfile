@@ -4,7 +4,9 @@
 # it vouch for any other site. Trust it once per device: http://<LAB_IP>/lab-push-ca.crt
 # (~/homelab/push-ca/public/root.crt; check the fingerprint setup prints).
 # Only private networks get in (your LAN and WireGuard clients); everything else gets 403.
-# admin.<domain> (also https://<LAB_IP>:<ADMIN_IP_PORT>) is labctl (its own login);
+# admin.<domain> (also https://<LAB_IP>:<ADMIN_IP_PORT>) is control-pane, the lab's dashboard; labctl
+# answers its login pages. Other services (adguard.<domain>, ...) come from routes.json:
+# control-pane writes them to generated/ and reloads Caddy;
 # adguard.<domain> needs the same login.
 # gopush is served at https://<LAB_IP> (phones need no lab DNS for it) and at
 # push.<domain>: no lab login, its API signs every request with device keys.
@@ -52,10 +54,20 @@
 	redir https://admin.{$LAB_DOMAIN}{uri}
 }
 
+# The admin site: labctl for the login, control-pane (which checks every request against that
+# login) for everything else, plus the paths routes.json adds. reverse_proxy with matchers, not
+# handle: handle would run before private_only's respond.
+(admin_site) {
+	@labctl path /login /logout /auth/check
+	reverse_proxy @labctl 127.0.0.1:{$LABCTL_PORT}
+	import /etc/caddy/generated/paths*.caddy
+	reverse_proxy 127.0.0.1:{$CONTROL_PANE_PORT}
+}
+
 admin.{$LAB_DOMAIN} {
 	import lab_tls
 	import private_only
-	reverse_proxy 127.0.0.1:{$LABCTL_PORT}
+	import admin_site
 }
 
 # the admin page (and the task board) on the bare address too, for devices that do not use
@@ -63,14 +75,7 @@ admin.{$LAB_DOMAIN} {
 {$LAB_IP}:{$ADMIN_IP_PORT} {
 	import lab_tls
 	import private_only
-	reverse_proxy 127.0.0.1:{$LABCTL_PORT}
-}
-
-adguard.{$LAB_DOMAIN} {
-	import lab_tls
-	import private_only
-	import lab_login
-	reverse_proxy 127.0.0.1:{$ADGUARD_PORT}
+	import admin_site
 }
 
 (lab_ca_download) {
@@ -114,3 +119,6 @@ http://{$LAB_IP} {
 		redir https://{host}{uri} 308
 	}
 }
+
+# Sites made from routes.json (adguard.<domain>, ...), written by control-pane
+import /etc/caddy/generated/sites*.caddy

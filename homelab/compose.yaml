@@ -3,12 +3,16 @@
 #
 #   caddy        the only thing the LAN talks to: HTTPS from its own CA, private networks
 #                only (LAN + WireGuard); admin and AdGuard need the labctl login
-#   labctl       admin page on loopback: status/restart/logs, WireGuard devices, settings
+#   labctl       the lab login and its API: WireGuard devices, settings, the task board
+#                (github.com/githiago-f/labctl; its tabs are a control-pane config layer)
 #   adguardhome  DNS with ad/tracker blocking; its web UI is on loopback, behind Caddy
 #   gopush       encrypted notification relay and installable web app with Web Push
 #                (profile "gopush", built from its source when setup finds it),
 #                https://<LAB_IP> and https://push.<domain>; needs outbound HTTPS to the
 #                browsers' push services (Google, Apple, Mozilla, Microsoft)
+#   control-pane the admin site https://admin.<domain>: a data-driven dashboard (JSON tabs) with
+#                metrics, history, processes, containers, systemd, devices, tasks, settings, DNS;
+#                serves routes.json through Caddy (github.com/githiago-f/control-pane)
 #   ztask-worker tells you through gopush what is due or stale on a computer that is off
 #                (profile "ztask-worker", on when ~/homelab/ztask-worker/bin/ztask exists)
 #   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
@@ -28,12 +32,14 @@ services:
       CADDY_HTTP_PORT: ${CADDY_HTTP_PORT:-80}
       CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-443}
       LABCTL_PORT: ${LABCTL_PORT:-8090}
+      CONTROL_PANE_PORT: ${CONTROL_PANE_PORT:-8091}
       ADGUARD_PORT: ${ADGUARD_PORT:-3000}
       GOPUSH_PORT: ${GOPUSH_PORT:-8088}
       LAB_IP: ${LAB_IP:?LAB_IP must be set in .env}
       ADMIN_IP_PORT: ${ADMIN_IP_PORT:-8443}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/control-pane/routes:/etc/caddy/generated:ro   # sites and paths control-pane makes from routes.json
       - ./push-ca:/push-ca:ro                   # gopush's name-constrained CA (push-ca.sh)
       - ./push-ca/public:/push-ca-public:ro     # served over HTTP: the root certificate only
       - ./data/caddy:/data
@@ -83,6 +89,42 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  control-pane:
+    build: ./control-pane
+    image: homelab-control-pane
+    profiles: ["control-pane"]
+    restart: unless-stopped
+    network_mode: host  # the host's interfaces and traffic; listens on loopback only
+    pid: host           # every process of the box
+    read_only: true
+    cap_drop: [ALL]
+    cap_add:
+      - KILL            # signals to any process
+      - SYS_NICE        # renice
+      - SYS_PTRACE      # read other processes' details (/proc/<pid>/io, exe, fd)
+      - SYS_CHROOT      # run the host's own systemctl and journalctl in /host
+      - DAC_READ_SEARCH # read the journal and /proc files of other users
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      LISTEN: 127.0.0.1:${CONTROL_PANE_PORT:-8091}
+      AUTH_URL: http://127.0.0.1:${LABCTL_PORT:-8090}/auth/check
+      LABCTL_URL: http://127.0.0.1:${LABCTL_PORT:-8090}
+      ADGUARD_URL: http://127.0.0.1:${ADGUARD_PORT:-3000}
+      LAB_DOMAIN: ${LAB_DOMAIN}
+      # config layers over the built-in tabs: labctl's, this lab's, then yours (never overwritten)
+      CONFIG_DIRS: /config/labctl:/config/lab:/config/local
+      ROUTES_DIR: /data/routes   # in its own data dir: it has no right to write files of yours
+      HOST_ROOT: /host
+      DATA_DIR: /data
+      TZ: ${TZ:-UTC}
+    volumes:
+      - /:/host:ro,rslave                   # read-only; its sockets still reach systemd
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data/control-pane:/data           # a week of one-minute history
+      - ./labctl/panel:/config/labctl:ro    # labctl's tabs: devices, tasks, settings
+      - ./panel:/config/lab:ro              # this lab's: DNS tab, routes.json, AdGuard history
+      - ./panel.local:/config/local:ro      # your own tabs and overrides
 
   ztask-worker:
     image: alpine:3   # only runs the static binary

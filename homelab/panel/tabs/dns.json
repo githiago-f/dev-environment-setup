@@ -1,0 +1,35 @@
+{
+  "title": "dns",
+  "order": 70,
+  "layout": {"columns": "repeat(auto-fit, minmax(min(100%, 300px), 1fr))"},
+  "widgets": [
+    {"type": "box", "title": "adguard", "color": "green", "source": "adguard-status",
+     "note": "{version}",
+     "children": [
+       {"type": "lines", "items": [
+         {"label": "dns", "value": "{running|yesno:running/stopped}", "class": [["running", "ok"], ["!running", "bad"]]},
+         {"label": "blocking", "value": "{protection_enabled|yesno:on/off}", "class": [["protection_enabled", "ok"], ["!protection_enabled", "warn"]]},
+         {"label": "listening on", "value": "{dns_addresses|join: }"}]},
+       {"type": "buttons", "items": [
+         {"label": "turn blocking off…", "action": "adguard-protection-off", "when": "protection_enabled"},
+         {"label": "turn blocking on", "action": "adguard-protection-on", "when": "!protection_enabled"}]}
+     ]},
+    {"type": "box", "title": "last 24 hours", "color": "green", "source": "adguard-stats",
+     "layout": {"columns": "1fr 1fr 1fr"},
+     "children": [
+       {"type": "stat", "label": "queries", "value": "{num_dns_queries|num}"},
+       {"type": "stat", "label": "blocked", "value": "{num_blocked_filtering|num}", "sub": "{num_blocked_filtering|pctof:num_dns_queries}"},
+       {"type": "stat", "label": "answer time", "value": "{avg_processing_time|mul:1000|round} ms"}
+     ]},
+    {"type": "box", "title": "top domains", "source": "adguard-stats",
+     "children": [{"type": "bars", "rows": "top_queried_domains|pairs", "label": "{key}", "value": "value", "text": "{value|num}", "color": "in"}]},
+    {"type": "box", "title": "top blocked", "source": "adguard-stats",
+     "children": [{"type": "bars", "rows": "top_blocked_domains|pairs", "label": "{key}", "value": "value", "text": "{value|num}", "color": "out"}]},
+    {"type": "box", "title": "top clients", "source": "adguard-stats",
+     "children": [{"type": "bars", "rows": "top_clients|pairs", "label": "{key}", "value": "value", "text": "{value|num}", "color": "in"}]},
+    {"type": "history", "source": "history", "range": "24h", "ranges": ["1h", "6h", "24h", "7d"], "charts": [
+      {"title": "dns queries (rolling 24 h)", "format": "num", "series": [{"name": "dns_queries", "label": "queries"}, {"name": "dns_blocked", "label": "blocked"}]},
+      {"title": "answer time", "format": "fixed:0", "series": [{"name": "dns_ms", "label": "ms"}]}
+    ]}
+  ]
+}
