@@ -156,7 +156,9 @@ check "the dashboard opens with the lab login" test "$(hc -o /dev/null -w '%{htt
 containers=$(hc "$ADMIN/api/source/docker?tab=containers")
 check "containers tab lists the services" bash -c 'grep -q caddy <<<"$1" && grep -q adguardhome <<<"$1" && grep -q labctl <<<"$1"' _ "$containers"
 check "tabs from every layer (built-in, labctl, lab)" bash -c 'for t in live devices tasks settings dns; do grep -q "\"id\":\"$t\"" <<<"$1" || exit 1; done' _ "$(hc "$ADMIN/api/config")"
-check "no config errors" grep -q '"errors":\[\]' <<<"$(hc "$ADMIN/api/config")"
+for _ in $(seq 1 40); do grep -q '"errors":\[\]' <<<"$(hc "$ADMIN/api/config")" && break; sleep 1; done # routes retry every 30 s
+errors=$(hc "$ADMIN/api/config" | grep -o '"errors":\[[^]]*\]' || true)
+check "no config errors" test "$errors" = '"errors":[]' || echo "    $errors"
 check "AdGuard opens with the lab login" test "$(hc -o /dev/null -w '%{http_code}' "https://adguard.$DOMAIN:$HTTPS/")" = 200
 
 if [ -n "${GOPUSH_SRC:-}" ]; then
