@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Runs the real home-lab stack (homelab/) in an isolated compose project on spare ports and
 # checks it end to end: AdGuard bootstrap (twice: idempotent, its own login removed), DNS
-# rewrites, the allowed-clients list, the labctl login in front of admin + AdGuard, WireGuard devices from the admin
-# page, password rotation logging sessions out, the gopush CA and its root download. Needs docker.
+# rewrites, the allowed-clients list, the labctl login in front of the dashboard (control-pane) and
+# AdGuard (a route control-pane generates), WireGuard devices and settings through the dashboard's
+# actions, password rotation logging sessions out, the gopush CA and its root download. Needs docker,
+# and labctl + control-pane checkouts (LABCTL_SRC, CONTROL_PANE_SRC; default ~/projects/<name>).
 #   bash tests/homelab_stack.sh        (KEEP=1 leaves the stack running)
 #   GOPUSH_SRC=~/projects/gopush bash tests/homelab_stack.sh   also builds and checks gopush
 set -euo pipefail
@@ -19,7 +21,7 @@ rd() { compose exec -T labctl cat "$1" 2>/dev/null || true; }   # files root wri
 
 cleanup() {
   if [ -z "${KEEP:-}" ]; then
-    compose --profile gopush down -v --remove-orphans >/dev/null 2>&1 || true
+    compose --profile gopush --profile control-pane down -v --remove-orphans >/dev/null 2>&1 || true
     # data/ and wg/ are written by the containers as root
     docker run --rm -v "$WORK":/w busybox:stable rm -rf /w/data /w/wg /w/wireguard >/dev/null 2>&1 || true
     rm -rf "$WORK"
@@ -40,6 +42,12 @@ if docker compose ls -q 2>/dev/null | grep -qx homelab; then
 fi
 
 cp -r "$REPO_DIR/homelab/." "$WORK/"
+for name in labctl control-pane; do
+  var="$(echo "$name" | tr a-z- A-Z_)_SRC"; src="${!var:-$HOME/projects/$name}"
+  mkdir -p "$WORK/$name"
+  (cd "$src" && git ls-files -z --cached --others --exclude-standard | xargs -0 -r tar -cf -) | tar -xif - -C "$WORK/$name"
+done
+mkdir -p "$WORK/panel.local" "$WORK/generated"
 cp "$REPO_DIR/my-scripts/wg-peer" "$WORK/wg-peer"
 bash "$WORK/push-ca.sh" "$WORK" "$DOMAIN" >/dev/null   # Caddy needs gopush's CA to start
 mkdir -p "$WORK/wg"
@@ -53,6 +61,7 @@ WG_PORT=51820
 PROTON_WIREGUARD_PRIVATE_KEY=
 HOMELAB_DIR=$WORK
 WG_DIR=$WORK/wg
+CONTROL_PANE_PORT=18091
 CADDY_HTTP_PORT=18080
 CADDY_HTTPS_PORT=$HTTPS
 LABCTL_PORT=18090
@@ -75,11 +84,11 @@ compose build --quiet labctl
 server_key=$(docker run --rm --entrypoint wg homelab-labctl genkey)
 printf '[Interface]\nAddress = 10.13.13.1/24\nListenPort = 51820\nPrivateKey = %s\n' "$server_key" > "$WORK/wg/wg0.conf"
 chmod 600 "$WORK/wg/wg0.conf"
-profiles=()
+profiles=(--profile control-pane)
 if [ -n "${GOPUSH_SRC:-}" ]; then
   mkdir -p "$WORK/gopush"
   (cd "$GOPUSH_SRC" && git ls-files -z --cached --others --exclude-standard | xargs -0 -r tar -cf -) | tar -xif - -C "$WORK/gopush"
-  profiles=(--profile gopush)
+  profiles+=(--profile gopush)
 fi
 compose "${profiles[@]}" up -d --quiet-pull --build
 
@@ -124,6 +133,9 @@ ORIGIN=(-H "Origin: $ADMIN")
 touch "$WORK/jar"; chmod 666 "$WORK/jar"
 
 echo "### login gate"
+# adguard.<domain> is a route control-pane writes for Caddy (routes.json): wait for it
+for _ in $(seq 1 30); do [ "$(hc -o /dev/null -w '%{http_code}' "https://adguard.$DOMAIN:$HTTPS/")" = 302 ] && break; sleep 1; done
+check "control-pane generated the adguard route" grep -q "adguard.{\$LAB_DOMAIN}" "$WORK/generated/sites.caddy"
 loc=$(hc -o /dev/null -w '%{redirect_url}' "https://adguard.$DOMAIN:$HTTPS/")
 echo "    adguard without login -> $loc"
 check "AdGuard needs the lab login" grep -q "^$ADMIN/login?next=" <<<"$loc"
@@ -136,8 +148,11 @@ check "wrong password refused" bash -c '! grep -q lab_session "$1"' _ "$WORK/jar
 check "cross-site login refused (403)" test "$(hc -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' --data-urlencode "password=$PW1" "$ADMIN/login")" = 403
 code=$(hc -o /dev/null -w '%{http_code}' "${ORIGIN[@]}" --data-urlencode "password=$PW1" "$ADMIN/login")
 check "login with the password" test "$code" = 303
-status_page=$(hc "$ADMIN/")
-check "status page lists the services" bash -c 'grep -q caddy <<<"$1" && grep -q adguardhome <<<"$1" && grep -q labctl <<<"$1"'  _ "$status_page"
+check "the dashboard opens with the lab login" test "$(hc -o /dev/null -w '%{http_code}' "$ADMIN/")" = 200
+containers=$(hc "$ADMIN/api/source/docker?tab=containers")
+check "containers tab lists the services" bash -c 'grep -q caddy <<<"$1" && grep -q adguardhome <<<"$1" && grep -q labctl <<<"$1"' _ "$containers"
+check "tabs from every layer (built-in, labctl, lab)" bash -c 'for t in live devices tasks settings dns; do grep -q "\"id\":\"$t\"" <<<"$1" || exit 1; done' _ "$(hc "$ADMIN/api/config")"
+check "no config errors" grep -q '"errors":\[\]' <<<"$(hc "$ADMIN/api/config")"
 check "AdGuard opens with the lab login" test "$(hc -o /dev/null -w '%{http_code}' "https://adguard.$DOMAIN:$HTTPS/")" = 200
 
 if [ -n "${GOPUSH_SRC:-}" ]; then
@@ -157,26 +172,27 @@ docker run --rm --network host curlimages/curl:latest -s -H "Host: $IP" "http://
 check "http://LAB_IP/lab-push-ca.crt is the push root" cmp -s "$WORK/ca-download.der" "$WORK/push-ca/public/root.der"
 check "the CA's private files are not served" test "$(docker run --rm --network host curlimages/curl:latest -s -o /dev/null -w '%{http_code}' -H "Host: $IP" "http://127.0.0.1:18080/private/intermediate.key")" = 308
 
-echo "### WireGuard devices from the admin page"
-loc=$(hc -o /dev/null -w '%{redirect_url}' "${ORIGIN[@]}" --data-urlencode "name=phone" "$ADMIN/wireguard/add")
-check "add device redirects to its QR page" grep -q "/wireguard/show?name=phone" <<<"$loc"
-show=$(hc "$ADMIN/wireguard/show?name=phone")
-check "QR code rendered" grep -q "<svg" <<<"$show"
+echo "### WireGuard devices from the dashboard (control-pane action -> labctl API)"
+act() { hc "${ORIGIN[@]}" -H 'Content-Type: application/json' -d "$2" "$ADMIN/api/action/$1"; }
+added=$(act wireguard-add '{"name":"phone"}')
+check "add device returns its QR code" grep -q "svg" <<<"$added"
+check "a bad name is refused" grep -q '"error"' <<<"$(act wireguard-add '{"name":"x y"}')"
 client=$(rd "$WORK/wireguard/phone.conf")
 check "client config: endpoint, address, DNS" bash -c 'grep -q "Endpoint = vpn.example.invalid:51820" <<<"$1" && grep -q "Address = 10.13.13.2/32" <<<"$1" && grep -q "DNS = 10.13.13.1" <<<"$1"' _ "$client"
 check "server config has the peer" grep -qx "# peer: phone" <<<"$(rd "$WORK/wg/wg0.conf")"
-check "device listed" grep -q "phone" <<<"$(hc "$ADMIN/wireguard")"
-hc -o /dev/null "${ORIGIN[@]}" --data-urlencode "name=phone" "$ADMIN/wireguard/remove"
+check "device listed" grep -q "phone" <<<"$(hc "$ADMIN/api/source/wireguard")"
+check "a cross-site action is refused (403)" test "$(hc -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' -H 'Content-Type: application/json' -d '{"name":"phone"}' "$ADMIN/api/action/wireguard-remove")" = 403
+act wireguard-remove '{"name":"phone"}' >/dev/null
 check "device removed" bash -c '! grep -q "# peer: phone" <<<"$1" && [ -z "$2" ]' _ "$(rd "$WORK/wg/wg0.conf")" "$(rd "$WORK/wireguard/phone.conf")"
 
 echo "### .env stays yours after labctl edits it"
-hc -o /dev/null "${ORIGIN[@]}" --data-urlencode "env_TZ=Europe/Lisbon" "$ADMIN/settings"
-check "settings page saved the value" grep -qx "TZ=Europe/Lisbon" "$WORK/.env"
+act settings-save '{"values":{"TZ":"Europe/Lisbon"},"clear":[]}' >/dev/null
+check "settings saved the value" grep -qx "TZ=Europe/Lisbon" "$WORK/.env"
 check ".env still owned by you after the save" test "$(stat -c %u "$WORK/.env")" = "$(id -u)"
 
 echo "### settings never show secrets"
 compose exec -T labctl sh -c "sed -i 's/^PROTON_WIREGUARD_PRIVATE_KEY=.*/PROTON_WIREGUARD_PRIVATE_KEY=topsecretkey/' $WORK/.env"
-check "secret not in the settings page" bash -c '! grep -q topsecretkey <<<"$1" && grep -q PROTON_WIREGUARD_PRIVATE_KEY <<<"$1"' _ "$(hc "$ADMIN/settings")"
+check "secret not in the settings source" bash -c '! grep -q topsecretkey <<<"$1" && grep -q PROTON_WIREGUARD_PRIVATE_KEY <<<"$1"' _ "$(hc "$ADMIN/api/source/settings")"
 compose exec -T labctl sh -c "sed -i 's/^PROTON_WIREGUARD_PRIVATE_KEY=.*/PROTON_WIREGUARD_PRIVATE_KEY=/' $WORK/.env"
 
 echo "### rotation"

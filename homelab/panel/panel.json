@@ -1,0 +1,21 @@
+{
+  "title": "lab",
+  "sources": {
+    "adguard-stats":  {"type": "http", "url": "${ADGUARD_URL}/control/stats", "every": "30s", "cache": "10s"},
+    "adguard-status": {"type": "http", "url": "${ADGUARD_URL}/control/status", "every": "30s"}
+  },
+  "actions": {
+    "adguard-protection-on":  {"type": "http", "url": "${ADGUARD_URL}/control/protection", "body": {"enabled": true},
+                               "label": "turn blocking on", "done": "blocking is on", "refresh": ["adguard-status"]},
+    "adguard-protection-off": {"type": "http", "url": "${ADGUARD_URL}/control/protection", "body": {"enabled": false},
+                               "label": "turn blocking off", "confirm": "Ads and trackers are no longer blocked for any device until you turn it back on.",
+                               "danger": true, "done": "blocking is off", "refresh": ["adguard-status"]}
+  },
+  "history": {
+    "series": [
+      {"name": "dns_queries", "source": "adguard-stats", "path": "num_dns_queries", "every": "1m"},
+      {"name": "dns_blocked", "source": "adguard-stats", "path": "num_blocked_filtering", "every": "1m"},
+      {"name": "dns_ms",      "source": "adguard-stats", "path": "avg_processing_time", "scale": 1000, "every": "1m"}
+    ]
+  }
+}

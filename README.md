@@ -205,7 +205,7 @@ my-scripts/              shell helpers, copied to ~/.local/bin
 config/nvim/             Neovim config, mirrored to ~/.config/nvim
 skills/                  generic Claude Code skills (aws-sso-wsl, cloud-backup), mirrored to ~/.claude/skills
 homelab/                 compose stack, Caddyfile, env.example, AdGuard bootstrap
-homelab/labctl/          the admin page (Go)
+homelab/panel/           the dashboard's config layer for this lab (DNS tab, routes.json)
 tests/                   container test, checks, home-lab stack test
 AGENTS.md                notes for coding agents working on this repo
 ```

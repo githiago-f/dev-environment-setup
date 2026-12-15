@@ -13,6 +13,10 @@ SRC="$REPO_DIR/homelab"
 DEST="${HOMELAB_DIR:-$HOME/homelab}"
 WG_CONF=/etc/wireguard/wg0.conf
 GOPUSH_SRC="${GOPUSH_SRC:-$HOME/projects/gopush}"
+CONTROL_PANE_SRC="${CONTROL_PANE_SRC:-$HOME/projects/control-pane}"
+CONTROL_PANE_REPO="${CONTROL_PANE_REPO-https://github.com/githiago-f/control-pane.git}"
+LABCTL_SRC="${LABCTL_SRC:-$HOME/projects/labctl}"
+LABCTL_REPO="${LABCTL_REPO-https://github.com/githiago-f/labctl.git}"
 
 has_systemd() { [ -d /run/systemd/system ]; }
 
@@ -26,30 +30,38 @@ write_if_changed "$DEST/push-ca.sh" < "$SRC/push-ca.sh"
 write_if_changed "$DEST/ztask-git-shell" < "$SRC/ztask-git-shell"
 write_if_changed "$DEST/wg-peer" < "$REPO_DIR/my-scripts/wg-peer"   # also run by labctl
 chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/push-ca.sh" "$DEST/ztask-git-shell" "$DEST/wg-peer"
-# labctl (admin page) is built on the box from its source
-rm -rf "$DEST/labctl" "$DEST/registrar"   # registrar: removed service, drop its old copy
-cp -r "$SRC/labctl" "$DEST/labctl"
+rm -rf "$DEST/registrar"   # removed service, drop its old copy
+# the dashboard's config layer for this lab (DNS tab, routes.json); panel.local/ is yours
+rm -rf "$DEST/panel" && cp -r "$SRC/panel" "$DEST/panel"
+mkdir -p "$DEST/panel.local" "$DEST/generated"
 
-# gopush: built from its source; a git checkout is copied without ignored files (node_modules,
-# databases), uncommitted changes included
-if [ ! -d "$GOPUSH_SRC" ] && [ -n "${GOPUSH_REPO:-}" ]; then
-  retry 3 git clone --quiet "$GOPUSH_REPO" "$GOPUSH_SRC" || warn "could not clone $GOPUSH_REPO"
-elif [ -d "$GOPUSH_SRC/.git" ] && [ -n "${GOPUSH_REPO:-}" ]; then
-  git -C "$GOPUSH_SRC" pull --ff-only --quiet || warn "gopush: git pull failed, building the checkout as it is"
-fi
-rm -rf "${DEST:?}/gopush"
-if [ -f "$GOPUSH_SRC/Dockerfile" ]; then
-  mkdir -p "$DEST/gopush"
-  if [ -d "$GOPUSH_SRC/.git" ]; then
-    (cd "$GOPUSH_SRC" && git ls-files -z --cached --others --exclude-standard |
-      xargs -0 -r tar -cf - --ignore-failed-read 2>/dev/null) | tar -xif - -C "$DEST/gopush"
-  else
-    cp -r "$GOPUSH_SRC/." "$DEST/gopush/"
+# labctl, control-pane and gopush: built on the box from their source (cloned from their repo
+# when missing); a git checkout is copied without ignored files, uncommitted changes included
+copy_source() { # name src repo
+  local name=$1 src=$2 repo=$3
+  if [ ! -d "$src" ] && [ -n "$repo" ]; then
+    retry 3 git clone --quiet "$repo" "$src" || warn "could not clone $repo"
+  elif [ -d "$src/.git" ] && [ -n "$repo" ]; then
+    git -C "$src" pull --ff-only --quiet || warn "$name: git pull failed, building the checkout as it is"
   fi
-  echo "  gopush source copied from $GOPUSH_SRC"
-else
-  echo "  gopush: no source at $GOPUSH_SRC (set GOPUSH_SRC or GOPUSH_REPO to add it)"
-fi
+  rm -rf "${DEST:?}/$name"
+  if [ -f "$src/Dockerfile" ]; then
+    mkdir -p "$DEST/$name"
+    if [ -d "$src/.git" ]; then
+      (cd "$src" && git ls-files -z --cached --others --exclude-standard |
+        xargs -0 -r tar -cf - --ignore-failed-read 2>/dev/null) | tar -xif - -C "$DEST/$name"
+    else
+      cp -r "$src/." "$DEST/$name/"
+    fi
+    echo "  $name source copied from $src"
+  else
+    echo "  $name: no source at $src (set its _SRC or _REPO variable to add it)"
+  fi
+}
+copy_source labctl "$LABCTL_SRC" "$LABCTL_REPO"
+copy_source control-pane "$CONTROL_PANE_SRC" "$CONTROL_PANE_REPO"
+copy_source gopush "$GOPUSH_SRC" "${GOPUSH_REPO:-}"
+[ -f "$DEST/labctl/Dockerfile" ] || { warn "labctl source missing: the lab login cannot start"; exit 1; }
 
 lan_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true)
 if [ ! -f "$DEST/.env" ]; then
@@ -205,6 +217,10 @@ if [ -f "$DEST/gopush/Dockerfile" ]; then
   profiles+=(--profile gopush)
   echo "  gopush enabled"
 fi
+if [ -f "$DEST/control-pane/Dockerfile" ]; then
+  profiles+=(--profile control-pane)
+  echo "  control-pane enabled"
+fi
 if [ -x "$DEST/ztask-worker/bin/ztask" ]; then
   profiles+=(--profile ztask-worker)
   echo "  ztask-worker enabled"
@@ -230,10 +246,11 @@ fi
 cat <<EOF
 
 === Home lab ready ===
-  https://admin.${LAB_DOMAIN}      admin page: status, WireGuard devices, settings
+  https://admin.${LAB_DOMAIN}      dashboard: live metrics, history, processes, containers, services,
+                                   devices, tasks (ztask board), DNS, settings; tabs are JSON in
+                                   ~/homelab/panel.local/tabs/ (see control-pane's README)
                                    ${admin_note}
-  https://adguard.${LAB_DOMAIN}    AdGuard Home (same login)
-  https://admin.${LAB_DOMAIN}/tasks  ztask board: every computer's tasks as sticky notes (same login)
+  https://adguard.${LAB_DOMAIN}    AdGuard Home (same login; a route in ~/homelab/panel/routes.json)
   https://${LAB_IP:-<LAB_IP>}            gopush app (also https://push.${LAB_DOMAIN}): install it on phones,
                                    encrypted notifications between devices (Web Push)
   http://${LAB_IP:-<LAB_IP>}/lab-push-ca.crt  root to trust for gopush only (name-constrained);
