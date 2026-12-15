@@ -44,6 +44,10 @@ fi
 cp -r "$REPO_DIR/homelab/." "$WORK/"
 for name in labctl control-pane; do
   var="$(echo "$name" | tr a-z- A-Z_)_SRC"; src="${!var:-$HOME/projects/$name}"
+  if [ ! -d "$src/.git" ]; then # CI: no checkout next to this repo
+    src="$WORK/src-$name"
+    git clone --quiet --depth 1 "https://github.com/githiago-f/$name.git" "$src"
+  fi
   mkdir -p "$WORK/$name"
   (cd "$src" && git ls-files -z --cached --others --exclude-standard | xargs -0 -r tar -cf -) | tar -xif - -C "$WORK/$name"
 done
