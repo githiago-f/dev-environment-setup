@@ -228,6 +228,10 @@ fi
 retry 3 "${DOCKER[@]}" compose "${profiles[@]}" pull --quiet --ignore-buildable
 "${DOCKER[@]}" compose "${profiles[@]}" build --pull --quiet
 "${DOCKER[@]}" compose "${profiles[@]}" up -d --remove-orphans
+# the images are built on the box: drop the build cache afterwards (several GB of Go toolchain
+# and module layers). Builds run inside dockerd, which keeps the memory it used; the next
+# reboot or docker restart gives it back.
+"${DOCKER[@]}" builder prune -af >/dev/null && echo "  build cache removed"
 
 echo
 echo "=== AdGuard Home ==="
