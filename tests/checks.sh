@@ -62,6 +62,7 @@ if $FULL && $SERVER; then
   check "no desktop apps (kitty, Proton)" bash -c '! command -v kitty && ! pacman -Q proton-vpn-gtk-app'
   check "profile remembered as server"    test "$(cat ~/.local/state/setup-repo/profile)" = server
   check "homelab files installed"         test -f ~/homelab/compose.yaml -a -f ~/homelab/Caddyfile -a -x ~/homelab/bootstrap-adguard.sh
+  check "Jellyfin files + media folders"   test -x ~/homelab/bootstrap-jellyfin.sh -a -s ~/homelab/iptv/oficiais.m3u -a -d ~/homelab/media/fotos -a -O ~/homelab/jellyfin/config
   check ".env private, HOMELAB_DIR set"   bash -c '[ "$(stat -c %a ~/homelab/.env)" = 600 ] && grep -qx "HOMELAB_DIR=$HOME/homelab" ~/homelab/.env'
   check "admin page source + tools"       test -f ~/homelab/labctl/Dockerfile -a -x ~/homelab/wg-peer -a -x ~/.local/bin/lab-passwd
   check "LAB_IP detected"                 grep -qE "^LAB_IP=[0-9]" ~/homelab/.env

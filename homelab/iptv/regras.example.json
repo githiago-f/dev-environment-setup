@@ -1,0 +1,22 @@
+{
+  "languages": {"add": ["por"], "offer": ["eng", "spa"]},
+  "block": {
+    "hosts": ["pirate-restream.example"],
+    "channels": ["^PayTVBrand(\\.|[0-9])"],
+    "except": ["free-service-of-the-brand.example"]
+  },
+  "catalog": {
+    "streams": "https://iptv-org.github.io/api/streams.json",
+    "channels": "https://iptv-org.github.io/api/channels.json",
+    "feeds": "https://iptv-org.github.io/api/feeds.json"
+  },
+  "guide": {
+    "url": "https://epgshare01.online/epgshare01/epg_ripper_{feed}.xml.gz",
+    "channels": {
+      "TVBrasil.br": ["BR2", "TV.Brasil.br"]
+    },
+    "services": [
+      {"stream": "^https://jmp2\\.uk/plu-([0-9a-f]+)\\.m3u8", "url": "https://i.mjh.nz/PlutoTV/br.xml.gz"}
+    ]
+  }
+}

@@ -120,5 +120,12 @@ http://{$LAB_IP} {
 	}
 }
 
+# Jellyfin for TVs and phones that use neither the lab's DNS nor its CA (a TV cannot trust one).
+# Plain HTTP, private networks only: sign in here with the "tv" user, not the administrator.
+http://{$LAB_IP}:{$MEDIA_HTTP_PORT} {
+	import private_only
+	reverse_proxy 127.0.0.1:{$JELLYFIN_PORT}
+}
+
 # Sites made from routes.json (adguard.<domain>, ...), written by control-pane
 import /etc/caddy/generated/sites*.caddy

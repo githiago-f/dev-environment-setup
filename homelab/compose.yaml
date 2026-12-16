@@ -15,6 +15,10 @@
 #                serves routes.json through Caddy (github.com/githiago-f/control-pane)
 #   ztask-worker tells you through gopush what is due or stale on a computer that is off
 #                (profile "ztask-worker", on when ~/homelab/ztask-worker/bin/ztask exists)
+#   jellyfin     media center: videos and photos of this box (read-only) and free-to-air TV
+#                (iptv/canais.m3u and its guide, kept by labctl: the tv tab); https://media.<domain>, and http://<LAB_IP>:<MEDIA_HTTP_PORT>
+#                for TVs, which cannot trust the lab CA. Its own users, not the lab login (TV
+#                and phone apps cannot pass forward_auth); set up by bootstrap-jellyfin.sh
 #   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
 #                through Proton use `network_mode: "service:gluetun"` (example at the end)
 #
@@ -37,6 +41,8 @@ services:
       GOPUSH_PORT: ${GOPUSH_PORT:-8088}
       LAB_IP: ${LAB_IP:?LAB_IP must be set in .env}
       ADMIN_IP_PORT: ${ADMIN_IP_PORT:-8443}
+      JELLYFIN_PORT: ${JELLYFIN_PORT:-8092}
+      MEDIA_HTTP_PORT: ${MEDIA_HTTP_PORT:-8097}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/control-pane/routes:/etc/caddy/generated:ro   # sites and paths control-pane makes from routes.json
@@ -111,6 +117,7 @@ services:
       AUTH_URL: http://127.0.0.1:${LABCTL_PORT:-8090}/auth/check
       LABCTL_URL: http://127.0.0.1:${LABCTL_PORT:-8090}
       ADGUARD_URL: http://127.0.0.1:${ADGUARD_PORT:-3000}
+      JELLYFIN_URL: http://127.0.0.1:${JELLYFIN_PORT:-8092}
       LAB_DOMAIN: ${LAB_DOMAIN}
       # config layers over the built-in tabs: labctl's, this lab's, then yours (never overwritten)
       CONFIG_DIRS: /config/labctl:/config/lab:/config/local
@@ -125,6 +132,29 @@ services:
       - ./labctl/panel:/config/labctl:ro    # labctl's tabs: devices, tasks, settings
       - ./panel:/config/lab:ro              # this lab's: DNS tab, routes.json, AdGuard history
       - ./panel.local:/config/local:ro      # your own tabs and overrides
+
+  jellyfin:
+    image: jellyfin/jellyfin:12   # major pinned: an upgrade migrates its database one way
+    restart: unless-stopped
+    user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
+    ports:
+      - "127.0.0.1:${JELLYFIN_PORT:-8092}:8096"   # Caddy is the only way in
+    networks: [media]   # it reads streams from the internet: kept away from the other services
+    volumes:
+      - ./jellyfin/config:/config
+      - ./jellyfin/cache:/cache
+      - ${MEDIA_DIR:-./media}:/media:ro
+      - ./iptv:/iptv:ro
+    devices:
+      - ${MEDIA_GPU:-/dev/dri}:/dev/dri   # VAAPI video conversion; setup puts /dev/null when there is no GPU
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MALLOC_TRIM_THRESHOLD_: 131072   # give freed memory back to the system
+      DOTNET_GCConserveMemory: 7
+    mem_limit: 2g       # a heavy conversion must not take the DNS down with it
 
   ztask-worker:
     image: alpine:3   # only runs the static binary
@@ -170,3 +200,6 @@ services:
   #   network_mode: "service:gluetun"
   #   depends_on: [gluetun]
   #   command: ["sh", "-c", "while true; do curl -s https://ipinfo.io; sleep 3600; done"]
+
+networks:
+  media:
