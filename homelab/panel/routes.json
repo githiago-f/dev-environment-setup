@@ -2,6 +2,7 @@
   "domain": "${LAB_DOMAIN}",
   "caddy": {"service": "caddy"},
   "routes": [
-    {"name": "adguard", "label": "adguard ↗", "host": "adguard", "upstream": "${ADGUARD_URL}", "login": true, "nav": true}
+    {"name": "adguard", "label": "adguard ↗", "host": "adguard", "upstream": "${ADGUARD_URL}", "login": true, "nav": true},
+    {"name": "media", "label": "mídia ↗", "host": "media", "upstream": "${JELLYFIN_URL}", "nav": true}
   ]
 }

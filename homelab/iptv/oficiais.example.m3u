@@ -1,0 +1,8 @@
+#EXTM3U
+# Model of the starting channel list. Setup copies it once to ~/homelab/iptv/oficiais.m3u (or your
+# own homelab/iptv/oficiais.m3u, which git ignores). From then on the list is kept by the dashboard's
+# tv tab (labctl: canais.json -> canais.m3u, the file Jellyfin reads).
+#EXTINF:-1 tvg-id="TVBrasil.br" tvg-chno="1" group-title="Brasil",TV Brasil
+https://tvbrasil-stream.ebc.com.br/index.m3u8
+#EXTINF:-1 tvg-id="TVCamara.br" tvg-chno="2" group-title="Brasil",TV Câmara
+https://stream3.camara.gov.br/tv1/manifest.m3u8

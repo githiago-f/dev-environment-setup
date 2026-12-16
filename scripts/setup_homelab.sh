@@ -25,11 +25,25 @@ mkdir -p "$DEST"
 write_if_changed "$DEST/compose.yaml" < "$SRC/compose.yaml"
 write_if_changed "$DEST/Caddyfile" < "$SRC/Caddyfile"
 write_if_changed "$DEST/bootstrap-adguard.sh" < "$SRC/bootstrap-adguard.sh"
+write_if_changed "$DEST/bootstrap-jellyfin.sh" < "$SRC/bootstrap-jellyfin.sh"
+write_if_changed "$DEST/check-iptv.sh" < "$SRC/check-iptv.sh"
+# TV configuration, yours: created once (from your copy in the repo folder, which git ignores,
+# or from the *.example models) and never overwritten, like .env
+mkdir -p "$DEST/iptv"
+for f in oficiais.m3u regras.json; do
+  [ ! -f "$DEST/iptv/$f" ] || continue
+  from="$SRC/iptv/$f"
+  [ -f "$from" ] || from="$SRC/iptv/${f%.*}.example.${f##*.}"
+  install -m 644 "$from" "$DEST/iptv/$f"
+  echo "  Created $DEST/iptv/$f from $(basename "$from")"
+done
+# what Jellyfin reads: made once here, then kept by labctl (the dashboard's tv tab)
+[ -f "$DEST/iptv/canais.m3u" ] || install -m 644 "$DEST/iptv/oficiais.m3u" "$DEST/iptv/canais.m3u"
 write_if_changed "$DEST/pin-lan-ip.sh" < "$SRC/pin-lan-ip.sh"
 write_if_changed "$DEST/push-ca.sh" < "$SRC/push-ca.sh"
 write_if_changed "$DEST/ztask-git-shell" < "$SRC/ztask-git-shell"
 write_if_changed "$DEST/wg-peer" < "$REPO_DIR/my-scripts/wg-peer"   # also run by labctl
-chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/pin-lan-ip.sh" "$DEST/push-ca.sh" "$DEST/ztask-git-shell" "$DEST/wg-peer"
+chmod 755 "$DEST/bootstrap-adguard.sh" "$DEST/bootstrap-jellyfin.sh" "$DEST/check-iptv.sh" "$DEST/pin-lan-ip.sh" "$DEST/push-ca.sh" "$DEST/ztask-git-shell" "$DEST/wg-peer"
 rm -rf "$DEST/registrar"   # removed service, drop its old copy
 # the dashboard's config layer for this lab (DNS tab, routes.json); panel.local/ is yours
 rm -rf "$DEST/panel" && cp -r "$SRC/panel" "$DEST/panel"
@@ -86,6 +100,10 @@ else
 fi
 # where the stack lives: compose mounts it at the same path inside labctl
 sed -i -e "s|^HOMELAB_DIR=.*|HOMELAB_DIR=$DEST|" -e "s|^LAB_UID=.*|LAB_UID=$(id -u)|" -e "s|^LAB_GID=.*|LAB_GID=$(id -g)|" "$DEST/.env"
+# the video converter: compose refuses to start a service whose device is missing
+gpu=/dev/null
+[ -e /dev/dri/renderD128 ] && gpu=/dev/dri
+sed -i "s|^MEDIA_GPU=.*|MEDIA_GPU=$gpu|" "$DEST/.env"
 # the LAN address may change between boots (DHCP); labctl also checks it every minute
 current_ip=$(sed -n 's/^LAB_IP=//p' "$DEST/.env")
 if [ -n "$lan_ip" ] && [ "$lan_ip" != "$current_ip" ] && ! grep -qix "LAB_IP_AUTO=off" "$DEST/.env"; then
@@ -96,6 +114,11 @@ set -a
 # shellcheck disable=SC1091
 . "$DEST/.env"
 set +a
+
+# made here, as you: docker would create missing ones as root and Jellyfin could not write
+mkdir -p "$DEST/jellyfin/config" "$DEST/jellyfin/cache"
+media="${MEDIA_DIR:-$DEST/media}"
+mkdir -p "$media"/{filmes,series,videos,fotos} || warn "cannot create the media folders in $media"
 
 # a fixed LAN address: DNS clients and WireGuard configs point at it
 if [ -n "${LAB_STATIC_IP:-}" ] && has_systemd; then
@@ -237,6 +260,11 @@ echo
 echo "=== AdGuard Home ==="
 DOCKER="${DOCKER[*]}" ADGUARD_URL="http://127.0.0.1:${ADGUARD_PORT:-3000}" bash "$DEST/bootstrap-adguard.sh"
 
+echo
+echo "=== Jellyfin ==="
+JELLYFIN_URL="http://127.0.0.1:${JELLYFIN_PORT:-8092}" bash "$DEST/bootstrap-jellyfin.sh" ||
+  warn "Jellyfin not configured; re-run setup or: bash $DEST/bootstrap-jellyfin.sh"
+
 if [ -s "$DEST/admin.hash" ]; then
   admin_note="log in with the password from Proton Pass (\"home lab admin\")"
 else
@@ -255,6 +283,9 @@ cat <<EOF
                                    ~/homelab/panel.local/tabs/ (see control-pane's README)
                                    ${admin_note}
   https://adguard.${LAB_DOMAIN}    AdGuard Home (same login; a route in ~/homelab/panel/routes.json)
+  https://media.${LAB_DOMAIN}      Jellyfin: videos, photos and free-to-air TV. TVs and phones:
+                                   http://${LAB_IP:-<LAB_IP>}:${MEDIA_HTTP_PORT:-8097}. Users "admin" and "tv",
+                                   passwords JELLYFIN_*_PASSWORD in $DEST/.env
   https://${LAB_IP:-<LAB_IP>}            gopush app (also https://push.${LAB_DOMAIN}): install it on phones,
                                    encrypted notifications between devices (Web Push)
   http://${LAB_IP:-<LAB_IP>}/lab-push-ca.crt  root to trust for gopush only (name-constrained);

@@ -54,7 +54,11 @@ done
 mkdir -p "$WORK/panel.local"
 cp "$REPO_DIR/my-scripts/wg-peer" "$WORK/wg-peer"
 bash "$WORK/push-ca.sh" "$WORK" "$DOMAIN" >/dev/null   # Caddy needs gopush's CA to start
-mkdir -p "$WORK/wg"
+mkdir -p "$WORK/wg" "$WORK"/jellyfin/{config,cache} "$WORK"/media/{filmes,series,videos,fotos}
+# the published models, never your own configuration
+cp "$WORK/iptv/oficiais.example.m3u" "$WORK/iptv/oficiais.m3u"
+cp "$WORK/iptv/regras.example.json" "$WORK/iptv/regras.json"
+cp "$WORK/iptv/oficiais.m3u" "$WORK/iptv/canais.m3u"
 cat > "$WORK/.env" <<EOF
 LAB_DOMAIN=$DOMAIN
 LAB_IP=$IP
@@ -72,6 +76,14 @@ LABCTL_PORT=18090
 ADGUARD_PORT=13000
 GOPUSH_PORT=18088
 ADMIN_IP_PORT=18444
+LAB_UID=$(id -u)
+LAB_GID=$(id -g)
+MEDIA_DIR=
+MEDIA_HTTP_PORT=18097
+JELLYFIN_PORT=18092
+JELLYFIN_ADMIN_PASSWORD=
+JELLYFIN_TV_PASSWORD=
+MEDIA_GPU=$([ -e /dev/dri/renderD128 ] && echo /dev/dri || echo /dev/null)
 EOF
 # AdGuard DNS on a spare port (the real stack uses 53)
 cat > "$WORK/compose.override.yaml" <<'EOF'
@@ -173,6 +185,48 @@ if [ -n "${GOPUSH_SRC:-}" ]; then
   check "push.$DOMAIN chains to the name-constrained push CA" test "$(docker run --rm --network host -v "$WORK/push-ca/public":/ca:ro curlimages/curl:latest -s \
     --cacert /ca/root.crt --resolve "push.$DOMAIN:$HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "https://push.$DOMAIN:$HTTPS/api/push/vapid-public-key")" = 200
 fi
+
+echo "### Jellyfin: videos, photos, TV"
+ffmpeg() { docker run --rm --user "$(id -u):$(id -g)" -v "$WORK/media":/m --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg jellyfin/jellyfin:12 -v error "$@"; }
+ffmpeg -f lavfi -i testsrc=d=3 -pix_fmt yuv420p /m/videos/ferias.mp4
+ffmpeg -f lavfi -i testsrc -frames:v 1 /m/fotos/praia.jpg
+check "bootstrap first run" bash "$WORK/bootstrap-jellyfin.sh"
+out=$(bash "$WORK/bootstrap-jellyfin.sh" 2>&1) || true
+check "re-run changes nothing" bash -c '! grep -qE "added|first run|cannot" <<<"$1" && grep -q "users: admin, tv" <<<"$1"' _ "$out"
+check "generated passwords kept in .env" grep -qE "^JELLYFIN_TV_PASSWORD=[0-9a-f]{18}$" "$WORK/.env"
+# as a TV on the LAN: plain HTTP on the bare address, through Caddy, with the tv user
+jf() { docker run --rm --network host curlimages/curl:latest -s -H "Host: $IP:18097" \
+  -H "Authorization: MediaBrowser Client=\"test\", Device=\"test\", DeviceId=\"test\", Version=\"1\"${jf_token:+, Token=\"$jf_token\"}" "$@"; }
+JF=http://127.0.0.1:18097
+jf_token=$(jf -H 'Content-Type: application/json' -d "{\"Username\":\"tv\",\"Pw\":\"$(sed -n 's/^JELLYFIN_TV_PASSWORD=//p' "$WORK/.env")\"}" "$JF/Users/AuthenticateByName" | jq -r '.AccessToken // empty')
+check "tv signs in over http://LAB_IP:MEDIA_HTTP_PORT" test -n "$jf_token"
+items=""
+for _ in $(seq 1 40); do
+  items=$(jf "$JF/Items?recursive=true&includeItemTypes=Video,Photo" | jq -r '[.Items[].Name] | sort | join(",")' || true)
+  [ "$items" = "ferias,praia" ] && break; sleep 3
+done
+check "the video and the photo are in the library ($items)" test "$items" = "ferias,praia"
+unlisted() { # no address of the starting list is on the blocklist
+  local url host h
+  while read -r url; do
+    host=$(sed -E 's|^https://([^/:]+).*|\1|' <<<"$url")
+    while read -r h; do
+      if [[ "$host" == "$h" || "$host" == *".$h" ]]; then echo "    blocked: $url"; return 1; fi
+    done < <(jq -r '.block.hosts[]' "$WORK/iptv/regras.json")
+  done < <(grep -v '^#' "$WORK/iptv/oficiais.m3u")
+}
+check "no starting channel is on the blocklist" unlisted
+want=$(grep -c '^#EXTINF' "$WORK/iptv/oficiais.m3u"); channels=0
+for _ in $(seq 1 40); do
+  channels=$(jf "$JF/LiveTv/Channels" | jq -r .TotalRecordCount || true)
+  [ "$channels" = "$want" ] && break; sleep 3
+done
+check "every TV channel is listed ($channels/$want)" test "$channels" = "$want"
+check "tv cannot administer" test "$(jf -o /dev/null -w '%{http_code}' "$JF/System/Configuration/livetv" -X POST -H 'Content-Type: application/json' -d '{}')" = 403
+check "nothing without signing in" test "$(jf_token=''; jf -o /dev/null -w '%{http_code}' "$JF/Items")" = 401
+check "media is read-only for Jellyfin" bash -c '! docker compose --project-directory "$1" exec -T jellyfin touch /media/fotos/x 2>/dev/null' _ "$WORK"
+hm() { docker run --rm --network host curlimages/curl:latest -sk --resolve "media.$DOMAIN:$HTTPS:127.0.0.1" "$@"; }
+check "https://media.$DOMAIN opens Jellyfin" grep -q '"ProductName":"Jellyfin Server"' <<<"$(hm "https://media.$DOMAIN:$HTTPS/System/Info/Public")"
 
 echo "### gopush root certificate over plain HTTP"
 docker run --rm --network host curlimages/curl:latest -s -H "Host: $IP" "http://127.0.0.1:18080/lab-push-ca.crt" > "$WORK/ca-download.der"

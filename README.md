@@ -165,6 +165,26 @@ Next to it, `gopush/ztask.json` (mode 600) is the box's own device: invite it wi
       --identity-file /gopush/ztask.json --ca-file /push-ca/root.crt
     z config set timezone America/Sao_Paulo
 
+**Media (Jellyfin).** Videos, photos and free-to-air TV at `https://media.<LAB_DOMAIN>`; TVs
+and phones without the lab's DNS or CA use the Jellyfin app with `http://<LAB_IP>:8097` (plain
+HTTP, LAN and WireGuard only). It has its own users: `admin`, and `tv`, which only watches; their
+generated passwords are `JELLYFIN_*_PASSWORD` in `~/homelab/.env`. Files go in `filmes/`, `series/`,
+`videos/` and `fotos/` of `~/homelab/media` (`MEDIA_DIR` for another disk); Jellyfin mounts them
+read-only. Copy with `rsync -av --progress Fotos/ you@<LAB_IP>:homelab/media/fotos/`.
+
+**TV channels.** The dashboard's **tv** tab (labctl) shows what is on now, each channel's schedule
+and these buttons. *buscar no catálogo* reads the public [iptv-org](https://github.com/iptv-org/iptv)
+catalogue: channels in Portuguese that play go straight into the list, the thousands in English and Spanish are listed by group, to add one by one. *bloquear* takes a
+channel, a whole group or a domain off the TVs and out of later imports, and can be undone. *atualizar
+canais* tests every channel: one that stopped gets a new address from the catalogue, or leaves the
+TVs until it plays again. *atualizar programação* downloads the guide (also done every 12 h; about
+half the channels have one).
+
+Never accepted: what `~/homelab/iptv/regras.json` blocks, plain HTTP and bare IP addresses. That file
+is yours: setup creates it once from the model `homelab/iptv/regras.example.json`, whose blocklist is only
+an example, so list there the hosts that restream pay TV before the first import.
+`~/homelab/check-iptv.sh` is a deeper test that decodes the video.
+
 **Password.** It is never typed into the box. From your desktop, `lab-rotate homelab`
 creates a 32-character password, saves it in Proton Pass ("home lab admin") and applies
 it to the box over SSH, logging every session out. `lab-rotate --install-timer homelab`
@@ -190,7 +210,7 @@ After the first run:
 |---|---|
 | `bash test_setup.sh` | `.bashrc` blocks, shell helpers, idempotency, `--gh-email` |
 | `bash test_docker.sh` | A fresh Arch container: setup run 3 times, then `--fresh`; every tool and config is checked after each run, and re-runs must change nothing. `--safe` for safe mode, `PROFILE=server` for the home lab |
-| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, the allowed-clients list (unlisted clients refused), the login in front of admin and AdGuard, WireGuard devices from the page, `.env` ownership after edits, password rotation logging sessions out. `GOPUSH_SRC=~/projects/gopush` adds gopush behind Caddy |
+| `bash tests/homelab_stack.sh` | The real home-lab stack in Docker: AdGuard setup, DNS answers, the allowed-clients list (unlisted clients refused), the login in front of admin and AdGuard, WireGuard devices from the page, `.env` ownership after edits, password rotation logging sessions out, Jellyfin with its users, library and channels. Not on the real box: it would replace its WireGuard devices. `GOPUSH_SRC=~/projects/gopush` adds gopush behind Caddy |
 
 CI runs all of them, plus ShellCheck, on every push, on pull requests and weekly.
 
