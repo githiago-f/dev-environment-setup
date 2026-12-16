@@ -96,12 +96,19 @@ changed=""
 for id in $(jq -r '.TunerHosts[] | select(.Url == "/iptv/oficiais.m3u") | .Id' <<<"$livetv"); do
   api DELETE "/LiveTv/TunerHosts?id=$id"   # the fixed list of the first version
 done
-if jq -e 'any(.TunerHosts[]; .Url == "/iptv/canais.m3u")' <<<"$livetv" >/dev/null; then
+tuner=$(jq -c 'first(.TunerHosts[] | select(.Url == "/iptv/canais.m3u")) // empty' <<<"$livetv")
+if [ -n "$tuner" ]; then
   echo "  TV channels already there"
+  if [ "$(jq .IgnoreDts <<<"$tuner")" = true ]; then
+    api POST /LiveTv/TunerHosts "$(jq '.IgnoreDts = false' <<<"$tuner")" >/dev/null
+    echo "  TV channels: sound fixed (IgnoreDts off)"
+    changed=1
+  fi
 else
-  # fMP4/hardware flags as Jellyfin's own form sends them; no limit of simultaneous streams
+  # hardware flag as Jellyfin's own form sends it; no limit of simultaneous streams. IgnoreDts
+  # (on in that form) makes ffmpeg lose the sound of most HLS channels: image only
   api POST /LiveTv/TunerHosts '{"Type":"m3u","Url":"/iptv/canais.m3u","FriendlyName":"Canais abertos oficiais",
-    "TunerCount":0,"AllowHWTranscoding":true,"AllowStreamSharing":true,"IgnoreDts":true}' >/dev/null
+    "TunerCount":0,"AllowHWTranscoding":true,"AllowStreamSharing":true,"IgnoreDts":false}' >/dev/null
   echo "  TV channels added"
   changed=1
 fi
