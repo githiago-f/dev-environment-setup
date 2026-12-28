@@ -66,6 +66,13 @@ services:
       LAB_DOMAIN: ${LAB_DOMAIN}
       ADGUARD_URL: http://127.0.0.1:${ADGUARD_PORT:-3000}
       ADMIN_IP_PORT: ${ADMIN_IP_PORT:-8443}   # also served at https://<LAB_IP>:<this>
+      # Services that sleep: labctl answers on the first address, starts them at a request and stops
+      # them after the idle time (labctl's sleep.go). They have restart "no".
+      SLEEP: >-
+        127.0.0.1:${JELLYFIN_PORT:-8092} http://127.0.0.1:${JELLYFIN_BACKEND_PORT:-8098}/health ${JELLYFIN_IDLE:-15m} tv-clean jellyfin;
+        127.0.0.1:${GOPUSH_PORT:-8088} http://127.0.0.1:${GOPUSH_BACKEND_PORT:-8089}/ 15m gopush;
+        ${SLEEP_EXTRA:-}
+      JELLYFIN_URL: http://127.0.0.1:${JELLYFIN_PORT:-8092}   # through the sleeper, to wake it
       TV_CLEAN_URL: http://tv-clean:8097      # as Jellyfin sees it; empty = Pluto TV directly
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -88,9 +95,9 @@ services:
     build: ./gopush
     image: homelab-gopush
     profiles: ["gopush"]
-    restart: unless-stopped
+    restart: "no"   # sleeps: labctl starts and stops it
     ports:
-      - "127.0.0.1:${GOPUSH_PORT:-8088}:8080"   # Caddy publishes it as push.<domain>
+      - "127.0.0.1:${GOPUSH_BACKEND_PORT:-8089}:8080"   # only labctl uses it; Caddy publishes GOPUSH_PORT as push.<domain>
     volumes:
       - ./data/gopush:/data
     read_only: true
@@ -137,10 +144,10 @@ services:
 
   jellyfin:
     image: jellyfin/jellyfin:12   # major pinned: an upgrade migrates its database one way
-    restart: unless-stopped
+    restart: "no"   # sleeps: labctl starts and stops it
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     ports:
-      - "127.0.0.1:${JELLYFIN_PORT:-8092}:8096"   # Caddy is the only way in
+      - "127.0.0.1:${JELLYFIN_BACKEND_PORT:-8098}:8096"   # only labctl uses it; everybody else, JELLYFIN_PORT
     networks: [media]   # it reads streams from the internet: kept away from the other services
     volumes:
       - ./jellyfin/config:/config
@@ -164,7 +171,7 @@ services:
     pull_policy: never   # built by the labctl service
     depends_on: [labctl]
     command: ["tv-clean"]
-    restart: unless-stopped
+    restart: "no"   # sleeps: labctl starts and stops it
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     networks: [media]
     environment:
