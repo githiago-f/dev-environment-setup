@@ -153,6 +153,8 @@ touch "$WORK/jar"; chmod 666 "$WORK/jar"
 echo "### login gate"
 # adguard.<domain> is a route control-pane writes for Caddy (routes.json): wait for it
 for _ in $(seq 1 30); do [ "$(hc -o /dev/null -w '%{http_code}' "https://adguard.$DOMAIN:$HTTPS/")" = 302 ] && break; sleep 1; done
+# when Caddy is still starting, control-pane takes the file back and tries again in 30 s
+for _ in $(seq 1 45); do grep -q "adguard" <<<"$(rd "$WORK/data/control-pane/routes/sites.caddy")" && break; sleep 1; done
 check "control-pane generated the adguard route" grep -q "adguard.{\$LAB_DOMAIN}" <<<"$(rd "$WORK/data/control-pane/routes/sites.caddy")"
 loc=$(hc -o /dev/null -w '%{redirect_url}' "https://adguard.$DOMAIN:$HTTPS/")
 echo "    adguard without login -> $loc"

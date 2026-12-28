@@ -6,6 +6,7 @@
 #   - iptv/canais.m3u as a live TV tuner and iptv/guia.xml as its guide, both read again on
 #     every run (labctl, which makes them, runs this after a change); your own tuners are left alone
 #   - video conversion on the GPU (VAAPI) when the container has one
+#   - every run: a scan of the libraries, for new files
 # Missing passwords are generated and written to ~/homelab/.env.
 # env: JELLYFIN_URL (default http://127.0.0.1:$JELLYFIN_PORT), HOMELAB_DIR (this script's folder)
 set -euo pipefail
@@ -148,4 +149,6 @@ network=$(api GET /System/Configuration/network)
 if [ "$(jq -c .KnownProxies <<<"$network")" = "[]" ]; then
   api POST /System/Configuration/network "$(jq '.KnownProxies = ["172.16.0.0/12"] | .EnableUPnP = false' <<<"$network")"
 fi
+# files that came while Jellyfin slept (labctl's SLEEP): it does not look for them when it wakes
+api POST /Library/Refresh
 echo "  users: admin, tv (passwords: JELLYFIN_*_PASSWORD in $ENV_FILE)"
