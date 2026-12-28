@@ -6,6 +6,7 @@
 #   - iptv/canais.m3u as a live TV tuner and iptv/guia.xml as its guide, both read again on
 #     every run (labctl, which makes them, runs this after a change); your own tuners are left alone
 #   - video conversion on the GPU (VAAPI) when the container has one
+#   - every run: a scan of the libraries, for new files
 # Missing passwords are generated and written to ~/homelab/.env.
 # env: JELLYFIN_URL (default http://127.0.0.1:$JELLYFIN_PORT), HOMELAB_DIR (this script's folder)
 set -euo pipefail
@@ -29,11 +30,13 @@ password() { # password KEY: from .env, generated there when empty
   value=$(env_get "$1")
   if [ -z "$value" ]; then
     value=$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')
-    if grep -q "^$1=" "$ENV_FILE"; then
-      sed -i --follow-symlinks "s|^$1=.*|$1=$value|" "$ENV_FILE"
-    else
-      echo "$1=$value" >> "$ENV_FILE"
-    fi
+    # written in place (labctl runs this too, where sed is BusyBox's: no --follow-symlinks). A
+    # password that is not in .env must never reach Jellyfin: nobody would know it
+    local lines
+    lines=$(sed "s|^$1=.*|$1=$value|" "$ENV_FILE") || return 1
+    grep -q "^$1=" "$ENV_FILE" || lines+=$'\n'"$1=$value"
+    printf '%s\n' "$lines" > "$ENV_FILE" || return 1
+    [ "$(env_get "$1")" = "$value" ] || return 1
   fi
   printf '%s' "$value"
 }
@@ -47,8 +50,13 @@ for _ in $(seq 1 90); do
 done
 [ -n "$info" ] || { echo "  Jellyfin not reachable at $URL" >&2; exit 1; }
 
-admin_pw=$(password JELLYFIN_ADMIN_PASSWORD)
-tv_pw=$(password JELLYFIN_TV_PASSWORD)
+# labctl runs this script by itself after it downloads the guide: one at a time
+exec 9< "$HOMELAB_DIR"
+flock 9
+info=$(curl -fs "$URL/System/Info/Public")   # the other one may have finished the wizard
+
+admin_pw=$(password JELLYFIN_ADMIN_PASSWORD) || { echo "  cannot write the password to $ENV_FILE" >&2; exit 1; }
+tv_pw=$(password JELLYFIN_TV_PASSWORD) || { echo "  cannot write the password to $ENV_FILE" >&2; exit 1; }
 
 if [ "$(jq .StartupWizardCompleted <<<"$info")" = false ]; then
   echo "  first run: finishing the setup wizard"
@@ -141,4 +149,6 @@ network=$(api GET /System/Configuration/network)
 if [ "$(jq -c .KnownProxies <<<"$network")" = "[]" ]; then
   api POST /System/Configuration/network "$(jq '.KnownProxies = ["172.16.0.0/12"] | .EnableUPnP = false' <<<"$network")"
 fi
+# files that came while Jellyfin slept (labctl's SLEEP): it does not look for them when it wakes
+api POST /Library/Refresh
 echo "  users: admin, tv (passwords: JELLYFIN_*_PASSWORD in $ENV_FILE)"

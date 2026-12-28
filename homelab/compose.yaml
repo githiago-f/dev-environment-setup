@@ -19,6 +19,7 @@
 #                (iptv/canais.m3u and its guide, kept by labctl: the tv tab); https://media.<domain>, and http://<LAB_IP>:<MEDIA_HTTP_PORT>
 #                for TVs, which cannot trust the lab CA. Its own users, not the lab login (TV
 #                and phone apps cannot pass forward_auth); set up by bootstrap-jellyfin.sh
+#   tv-clean     Pluto TV's channels for jellyfin, without the jumps of their ad breaks
 #   gluetun      Proton VPN tunnel (profile "vpn"); services that should leave the house
 #                through Proton use `network_mode: "service:gluetun"` (example at the end)
 #
@@ -65,6 +66,14 @@ services:
       LAB_DOMAIN: ${LAB_DOMAIN}
       ADGUARD_URL: http://127.0.0.1:${ADGUARD_PORT:-3000}
       ADMIN_IP_PORT: ${ADMIN_IP_PORT:-8443}   # also served at https://<LAB_IP>:<this>
+      # Services that sleep: labctl answers on the first address, starts them at a request and stops
+      # them after the idle time (labctl's sleep.go). They have restart "no".
+      SLEEP: >-
+        127.0.0.1:${JELLYFIN_PORT:-8092} http://127.0.0.1:${JELLYFIN_BACKEND_PORT:-8098}/health ${JELLYFIN_IDLE:-15m} tv-clean jellyfin;
+        127.0.0.1:${GOPUSH_PORT:-8088} http://127.0.0.1:${GOPUSH_BACKEND_PORT:-8089}/ 15m gopush;
+        ${SLEEP_EXTRA:-}
+      JELLYFIN_URL: http://127.0.0.1:${JELLYFIN_PORT:-8092}   # through the sleeper, to wake it
+      TV_CLEAN_URL: http://tv-clean:8097      # as Jellyfin sees it; empty = Pluto TV directly
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # same path as on the host, so `docker compose` from inside resolves ./data correctly
@@ -86,9 +95,9 @@ services:
     build: ./gopush
     image: homelab-gopush
     profiles: ["gopush"]
-    restart: unless-stopped
+    restart: "no"   # sleeps: labctl starts and stops it
     ports:
-      - "127.0.0.1:${GOPUSH_PORT:-8088}:8080"   # Caddy publishes it as push.<domain>
+      - "127.0.0.1:${GOPUSH_BACKEND_PORT:-8089}:8080"   # only labctl uses it; Caddy publishes GOPUSH_PORT as push.<domain>
     volumes:
       - ./data/gopush:/data
     read_only: true
@@ -135,10 +144,10 @@ services:
 
   jellyfin:
     image: jellyfin/jellyfin:12   # major pinned: an upgrade migrates its database one way
-    restart: unless-stopped
+    restart: "no"   # sleeps: labctl starts and stops it
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     ports:
-      - "127.0.0.1:${JELLYFIN_PORT:-8092}:8096"   # Caddy is the only way in
+      - "127.0.0.1:${JELLYFIN_BACKEND_PORT:-8098}:8096"   # only labctl uses it; everybody else, JELLYFIN_PORT
     networks: [media]   # it reads streams from the internet: kept away from the other services
     volumes:
       - ./jellyfin/config:/config
@@ -154,6 +163,23 @@ services:
     environment:
       MALLOC_TRIM_THRESHOLD_: 131072   # give freed memory back to the system
     mem_limit: 4g       # room for several streams; still, a heavy conversion must not take the DNS down with it
+
+  # between Jellyfin and Pluto TV: without it a channel stops for good at an ad break
+  # (labctl's tvclean.go). Only Jellyfin reaches it
+  tv-clean:
+    image: homelab-labctl
+    pull_policy: never   # built by the labctl service
+    depends_on: [labctl]
+    command: ["tv-clean"]
+    restart: "no"   # sleeps: labctl starts and stops it
+    user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
+    networks: [media]
+    environment:
+      LISTEN: ":8097"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
 
   ztask-worker:
     image: alpine:3   # only runs the static binary
